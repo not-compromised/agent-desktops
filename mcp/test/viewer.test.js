@@ -55,6 +55,12 @@ test('tailnet viewer needs no password; listing never starts streaming or leaks 
   assert.equal((await fetch(f.base + '/viewer/desktops')).status, 401);
   assert.equal((await fetch(f.base + '/viewer/desktops', { headers: { Authorization: `Bearer ${token}` } })).status, 200);
   assert.equal((await fetch(f.base + '/favicon.svg')).status, 200);
+  const manifestRes = await fetch(f.base + '/manifest.webmanifest');
+  assert.equal(manifestRes.status, 200); assert.match(manifestRes.headers.get('content-type'), /^application\/manifest\+json/);
+  const manifest = await manifestRes.json();
+  assert.deepEqual(manifest.icons.map(i => [i.sizes, i.purpose]), [['192x192', 'any'], ['512x512', 'any'], ['512x512', 'maskable']]);
+  for (const icon of manifest.icons) { const r = await fetch(f.base + icon.src); assert.equal(r.status, 200, icon.src); assert.equal(r.headers.get('content-type'), 'image/png'); }
+  assert.equal((await fetch(f.base + '/apple-touch-icon.png')).status, 200);
   const html = await (await fetch(f.base + '/')).text(); assert.ok(!html.includes('id="login"'));
 });
 
