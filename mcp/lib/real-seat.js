@@ -14,6 +14,7 @@ const CONSENT_LIMIT_MS = 120000;
 const CURSOR_SLACK = 2;
 const ADOPT_MS = 15000;
 const SCENE_MS = 1000;
+const TYPE_CHUNK = 24;
 const MODMASK = { shift: 1, ctrl: 4, alt: 8, super: 64 };
 
 export class RealSeatError extends Error {}
@@ -151,7 +152,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
   const ticketFile = join(dir, 'ticket'), stateFile = join(dir, 'state.json');
   const privateSet = new Set(privateClasses.map(c => c.toLowerCase()));
   const isPrivate = c => privateSet.has(String(c.class).toLowerCase());
-  let lease = null, watcher = null, claiming = false, lastScene = 0;
+  let lease = null, watcher = null, claiming = false, lastScene = 0, checking = false;
 
   const audit = (event, detail = {}) => {
     try {
@@ -187,10 +188,12 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
       if (!lease || lease.state !== 'active') return;
       if (!existsSync(ticketFile)) end('stopped by the owner', 'stopped');
       else if (now() >= lease.expiresAt) end('its time ran out', 'expired');
-      else if (Date.now() - lastScene >= SCENE_MS) {
+      else if (!checking && lease.busy !== 'pointer' && Date.now() - lastScene >= SCENE_MS) {
         lastScene = Date.now();
         const l = lease;
-        void serial(async () => { if (lease === l) guardFocus(l, await scene(l)); }).catch(() => {});
+        checking = true;
+        (async () => { if (lease === l && l.busy !== 'pointer') guardFocus(l, await scene(l)); })()
+          .catch(() => {}).finally(() => { checking = false; });
       }
     }, pollMs);
     watcher.unref?.();
@@ -338,8 +341,11 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         guardFocus(l, s);
         const p = pointAt(l, s, frame_id, x, y);
         l.frame = null;
-        await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, 'click', button], l.abort.signal);
-        await settleCursor(l);
+        l.busy = 'pointer';
+        try {
+          await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, 'click', button], l.abort.signal);
+          await settleCursor(l);
+        } finally { l.busy = null; }
         l.lastInputAt = now();
         audit('clicked', { x, y, button });
       });
@@ -352,8 +358,11 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         guardFocus(l, s);
         const p = pointAt(l, s, frame_id, x, y);
         l.frame = null;
-        await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, ...(dy ? ['scroll', String(dy)] : []), ...(dx ? ['hscroll', String(dx)] : [])], l.abort.signal);
-        await settleCursor(l);
+        l.busy = 'pointer';
+        try {
+          await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, ...(dy ? ['scroll', String(dy)] : []), ...(dx ? ['hscroll', String(dx)] : [])], l.abort.signal);
+          await settleCursor(l);
+        } finally { l.busy = null; }
         l.lastInputAt = now();
         audit('scrolled', { x, y, dy, dx });
       });
@@ -364,11 +373,21 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const s = await scene(l);
         guardPrivate(s);
         guardFocus(l, s);
+        if (/[\r\n]/.test(text)) throw new RealSeatError('Type one line at a time and press Return with real_key');
         const conflict = typingConflict(s.binds, text);
         if (conflict) throw new RealSeatError(conflict);
         l.frame = null;
-        await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), '--delay', '1', '-T'], `${text}\0`, l.abort.signal);
-        l.lastInputAt = now();
+        const layout = await keyboardLayout(l);
+        const chars = [...text];
+        for (let at = 0; at < chars.length; at += TYPE_CHUNK) {
+          if (at > 0) {
+            const active = await system.hypr(l.seat, 'activewindow');
+            if (lease !== l) throw new RealSeatError('The owner stopped the agent');
+            if (!l.allowed.has(active?.address)) throw takeover('focus moved to another window');
+          }
+          await system.keyboard(l.seat, l.ticket, [...layout, '--delay', '1', '-T'], `${chars.slice(at, at + TYPE_CHUNK).join('')}\0`, l.abort.signal);
+          l.lastInputAt = now();
+        }
         audit('typed', { chars: text.length });
       });
     },

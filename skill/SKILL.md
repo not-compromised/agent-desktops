@@ -72,7 +72,7 @@ These tools capture the agent desktop only. Capturing or controlling the user's 
 When the task needs the user's own signed-in session and the server offers `real_*` tools, tell the user in chat what you need and why; the popup is where they answer. Then:
 
 1. Call `real_claim` with `owner` (who you are and what for, shown to the user) and `window_class` (e.g. `brave-browser`). The user answers a popup on their screen. If the result is `pending`, call `real_claim` again with the returned `handle`. `denied` is final: do not ask again unless the user tells you to.
-2. Call `real_observe`, then `real_click` or `real_scroll` with its `frame_id` and window pixels (image coordinates divided by `scale`); `real_type` and `real_key` act on the focused claimed window. Observe again after each action.
+2. Call `real_observe`, then `real_click` or `real_scroll` with its `frame_id` and window pixels (image coordinates divided by `scale`); `real_type` (one line at a time) and `real_key` (Return, Tab, shortcuts) act on the focused claimed window. Observe again after each action.
 3. Call `real_release` when done, including on failure.
 
 Any error that says the user stopped you or took over ends the claim; tell the user and wait. Never open, read or copy from a password manager, never type a password, and never read a secret off the screen: stop before a page reveals one and ask the user to paste it into a secret prompt. The command helper refuses `real_observe`; use native MCP tools. See [real screen](../docs/real-seat.md).

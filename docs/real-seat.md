@@ -17,7 +17,7 @@ One agent at a time can ask or drive.
 | `real_claim` | Asks you through the popup. Blocks up to 45 seconds; a pending answer returns a handle to keep waiting on |
 | `real_observe` | Screenshots only the claimed window, returning a `frame_id` |
 | `real_click`, `real_scroll` | Clicks or scrolls at a point of the latest frame, in window pixels |
-| `real_type`, `real_key` | Types or presses keys in the claimed window while it has focus |
+| `real_type`, `real_key` | Types one line, or presses keys, in the claimed window while it has focus. Long text goes in short pieces with a focus check before each |
 | `real_release` | Gives the screen back |
 | `real_status` | Reports whether an agent is driving, and until when |
 

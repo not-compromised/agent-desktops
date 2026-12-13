@@ -31,6 +31,7 @@ function fakeDesktop() {
     input: [],
     signals: [],
     holdTyping: false,
+    keyboardHook: null,
     clientsGate: null
   };
   const ui = (seat, args) => {
@@ -62,6 +63,7 @@ function fakeDesktop() {
     async keyboard(_seat, ticket, args, input, signal) {
       world.input.push(['keyboard', ticket, args, input]);
       world.signals.push(signal);
+      world.keyboardHook?.();
       if (world.holdTyping) await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('helper killed')), { once: true }));
     }
   };
@@ -265,6 +267,7 @@ test('typed text goes to the helper on stdin and the log records only its length
     const [, , args, input] = t.world.input.at(-1);
     assert.ok(!args.includes('dash.cloudflare.com'));
     assert.equal(input, 'dash.cloudflare.com\0');
+    await assert.rejects(t.seat.type({ handle, text: 'rm -rf ~\n' }), /one line at a time/);
     const typed = t.log().find(e => e.event === 'typed');
     assert.equal(typed.chars, 19);
     assert.ok(!JSON.stringify(t.log()).includes('cloudflare.com'));
@@ -406,5 +409,19 @@ test('private classes match whatever case the app reports', async () => {
   try {
     t.world.clients = [BRAVE, T3, VAULT];
     await assert.rejects(t.seat.claim({ owner: 'thread', window_class: 'com.bitwarden.desktop' }), /private app/);
+  } finally { t.cleanup(); }
+});
+
+test('clicking into another window mid-typing stops the rest of the text going there', async () => {
+  const t = setup();
+  try {
+    const { handle } = await allowed(t);
+    const text = 'x'.repeat(100);
+    let chunks = 0;
+    const keyboard = t.world.keyboardHook = () => { chunks += 1; if (chunks === 2) t.world.active = T3; };
+    await assert.rejects(t.seat.type({ handle, text }), /focus moved to another window/);
+    assert.equal(chunks, 2);
+    assert.equal(t.seat.lease, null);
+    assert.ok(keyboard);
   } finally { t.cleanup(); }
 });
