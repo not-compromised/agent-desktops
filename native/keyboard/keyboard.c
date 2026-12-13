@@ -426,6 +426,7 @@ static int do_text(const char *s, int run) {
     const unsigned char *p = (const unsigned char *)s;
     uint32_t cp;
     while (*p) {
+        if (run && stop) return 0;
         if (!decode(&p, &cp)) { fprintf(stderr, "omabox-keyboard: bad UTF-8 in text\n"); return 0; }
         struct hit h;
         if (!find_keysym((xkb_keysym_t)text_keysym(cp), &h)) {
@@ -559,7 +560,7 @@ int main(int argc, char **argv) {
         else secrets |= !strcmp(argv[a], "-T");
     }
     if (pauses && secrets) { fprintf(stderr, "omabox-keyboard: -p and -T both read stdin: not both\n"); return 2; }
-    if (holds) {
+    if (holds || ENDPOINT_TRAPS_SIGNALS) {
         struct sigaction sa = {0};
         sa.sa_handler = on_signal;   // no SA_RESTART: a pause's poll or a sleep ends early
         sigaction(SIGTERM, &sa, NULL);

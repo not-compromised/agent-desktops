@@ -114,7 +114,9 @@ test('nothing reaches the real screen until the owner clicks Allow', async () =>
     assert.equal(t.world.overlays.length, 1);
     assert.equal(t.world.active.address, BRAVE.address, 'the claimed window is brought forward');
     assert.deepEqual(t.world.popups[0].args.slice(-2), ['--stop-hint', 'Super+Ctrl+Escape']);
-    assert.deepEqual(t.world.overlays[0].args.slice(-2), ['--stop-hint', 'Super+Ctrl+Escape']);
+    const overlay = t.world.overlays[0].args;
+    assert.equal(overlay[overlay.indexOf('--stop-hint') + 1], 'Super+Ctrl+Escape');
+    assert.equal(overlay[overlay.indexOf('--ticket') + 1], join(t.dir, 'ticket'), 'the frame closes itself once the ticket is gone');
   } finally { t.cleanup(); }
 });
 
@@ -423,5 +425,15 @@ test('clicking into another window mid-typing stops the rest of the text going t
     assert.equal(chunks, 2);
     assert.equal(t.seat.lease, null);
     assert.ok(keyboard);
+  } finally { t.cleanup(); }
+});
+
+test('a helper refused after a stop reports the stop, not a helper error', async () => {
+  const t = setup();
+  try {
+    const { handle } = await allowed(t);
+    t.world.keyboardHook = () => { rmSync(join(t.dir, 'ticket'), { force: true }); throw new Error('agent-desktop-real-keyboard failed: refusing Wayland endpoint without an active real-seat ticket'); };
+    await assert.rejects(t.seat.key({ handle, combo: 'Tab' }), /The owner stopped the agent/);
+    assert.equal(t.seat.lease, null);
   } finally { t.cleanup(); }
 });

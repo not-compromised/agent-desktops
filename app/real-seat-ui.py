@@ -3,10 +3,11 @@
 
   real-seat-ui.py consent --owner TEXT --window TEXT --minutes N --stop-hint TEXT [--timeout SECONDS]
       prints allow, deny or timeout
-  real-seat-ui.py overlay --owner TEXT --expires-at EPOCH_MS --stop-hint TEXT
-      frames every monitor until stopped
+  real-seat-ui.py overlay --owner TEXT --expires-at EPOCH_MS --stop-hint TEXT --ticket PATH
+      frames every monitor until stopped or the ticket file is gone
 """
 import argparse
+import os
 import signal
 import sys
 import time
@@ -140,6 +141,9 @@ def overlay(args):
         GLib.timeout_add(1000, tick)
 
     def tick():
+        if not os.path.exists(args.ticket):
+            app.quit()
+            return False
         left = max(0, int(args.expires_at / 1000 - time.time()))
         text = f'AGENT DRIVING · {args.owner} · {left // 60}:{left % 60:02d} left · stop: {args.stop_hint}'
         for badge in badges:
@@ -169,6 +173,7 @@ def main():
     frame.add_argument('--owner', required=True)
     frame.add_argument('--expires-at', type=int, required=True)
     frame.add_argument('--stop-hint', required=True)
+    frame.add_argument('--ticket', required=True)
     args = parser.parse_args()
     if not LayerShell.is_supported():
         print('deny' if args.mode == 'consent' else '', flush=True)

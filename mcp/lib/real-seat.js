@@ -205,6 +205,14 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
     if (now() >= lease.expiresAt) { end('its time ran out', 'expired'); throw new RealSeatError('The allowed time ran out; ask the owner before claiming again'); }
     return lease;
   };
+  const input = async (l, run) => {
+    try { return await run(); }
+    catch (error) {
+      if (lease === l && existsSync(ticketFile)) throw error;
+      if (lease === l) end('stopped by the owner', 'stopped');
+      throw new RealSeatError('The owner stopped the agent');
+    }
+  };
   const takeover = (reason) => { end(reason, 'owner-took-over'); return new RealSeatError(`Stopped: ${reason}. Ask the owner in chat before claiming the screen again.`); };
 
   const scene = async l => {
@@ -271,7 +279,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
     writePrivate(ticketFile, `${l.ticket}\n${l.seat.display}\n`);
     writePrivate(stateFile, JSON.stringify({ active: true, host, owner: l.owner, window_class: l.class, window_title: l.title,
       started_at: new Date(l.startedAt).toISOString(), expires_at: new Date(l.expiresAt).toISOString(), expires_at_ms: l.expiresAt }));
-    l.overlay = system.ui(l.seat, ['overlay', '--owner', l.owner, '--expires-at', String(l.expiresAt), '--stop-hint', l.stopHint]);
+    l.overlay = system.ui(l.seat, ['overlay', '--owner', l.owner, '--expires-at', String(l.expiresAt), '--stop-hint', l.stopHint, '--ticket', ticketFile]);
     audit('allowed', { minutes: l.minutes });
     try { await system.focus(l.seat, l.address); } catch (error) { console.error('real-seat focus failed:', error.message); }
     if (lease !== l) return { handle: l.handle, state: 'ended' };
@@ -343,7 +351,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         l.frame = null;
         l.busy = 'pointer';
         try {
-          await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, 'click', button], l.abort.signal);
+          await input(l, () => system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, 'click', button], l.abort.signal));
           await settleCursor(l);
         } finally { l.busy = null; }
         l.lastInputAt = now();
@@ -360,7 +368,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         l.frame = null;
         l.busy = 'pointer';
         try {
-          await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, ...(dy ? ['scroll', String(dy)] : []), ...(dx ? ['hscroll', String(dx)] : [])], l.abort.signal);
+          await input(l, () => system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, ...(dy ? ['scroll', String(dy)] : []), ...(dx ? ['hscroll', String(dx)] : [])], l.abort.signal));
           await settleCursor(l);
         } finally { l.busy = null; }
         l.lastInputAt = now();
@@ -385,7 +393,8 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
             if (lease !== l) throw new RealSeatError('The owner stopped the agent');
             if (!l.allowed.has(active?.address)) throw takeover('focus moved to another window');
           }
-          await system.keyboard(l.seat, l.ticket, [...layout, '--delay', '1', '-T'], `${chars.slice(at, at + TYPE_CHUNK).join('')}\0`, l.abort.signal);
+          l.lastInputAt = now();
+          await input(l, () => system.keyboard(l.seat, l.ticket, [...layout, '--delay', '1', '-T'], `${chars.slice(at, at + TYPE_CHUNK).join('')}\0`, l.abort.signal));
           l.lastInputAt = now();
         }
         audit('typed', { chars: text.length });
@@ -401,7 +410,9 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const conflict = bindConflict(s.binds, args[0]);
         if (conflict) throw new RealSeatError(conflict);
         l.frame = null;
-        await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), ...args], undefined, l.abort.signal);
+        const layout = await keyboardLayout(l);
+        l.lastInputAt = now();
+        await input(l, () => system.keyboard(l.seat, l.ticket, [...layout, ...args], undefined, l.abort.signal));
         l.lastInputAt = now();
         audit('pressed', { combo });
       });

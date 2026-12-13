@@ -17,7 +17,7 @@ One agent at a time can ask or drive.
 | `real_claim` | Asks you through the popup. Blocks up to 45 seconds; a pending answer returns a handle to keep waiting on |
 | `real_observe` | Screenshots only the claimed window, returning a `frame_id` |
 | `real_click`, `real_scroll` | Clicks or scrolls at a point of the latest frame, in window pixels |
-| `real_type`, `real_key` | Types one line, or presses keys, in the claimed window while it has focus. Long text goes in short pieces with a focus check before each |
+| `real_type`, `real_key` | Types one line, or presses keys, in the claimed window while it has focus. Long text goes in 24-character pieces with a focus check before each, so at most one piece can reach a window you switch to |
 | `real_release` | Gives the screen back |
 | `real_status` | Reports whether an agent is driving, and until when |
 
@@ -31,6 +31,6 @@ Screenshots go only to the agent that asked, and the command helper refuses `rea
 
 ## How it is enforced
 
-The popup and the red frame run as layer-shell surfaces on your session. On **Allow** the service writes a random ticket to `$XDG_RUNTIME_DIR/agent-desktop/real-seat/ticket`. The real-screen keyboard and pointer helpers refuse to connect unless that ticket and display match what they were given. Deleting the ticket refuses every new connection, and the service also stops any helper still typing or clicking. The service checks for the ticket twice a second, then removes the frame and its `state.json`. A status bar can read `state.json` to show the session.
+The popup and the red frame run as layer-shell surfaces on your session. On **Allow** the service writes a random ticket to `$XDG_RUNTIME_DIR/agent-desktop/real-seat/ticket`. The real-screen keyboard and pointer helpers refuse to connect unless that ticket and display match what they were given. Deleting the ticket refuses every new connection, and the service also stops any helper still typing or clicking; the keyboard helper releases every key it pressed before it exits. The red frame closes itself when the ticket is gone, even if the service has crashed. The service checks for the ticket twice a second, then removes the frame and its `state.json`. A status bar can read `state.json` to show the session.
 
 Real-screen control does not isolate files or commands. An agent with a shell on your computer can already reach your session; this feature gives MCP agents a consented and visible path instead of an unseen one.
