@@ -8,7 +8,8 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { Leases } from '../lib/leases.js';
 import { createLifecycle } from '../lib/lifecycle.js';
 import { buildServer } from '../lib/server.js';
-import { createRealSeat, layoutBox, realSeatConfig } from '../lib/real-seat.js';
+import { child, createRealSeat, layoutBox, realSeatConfig } from '../lib/real-seat.js';
+import { spawnSync } from 'node:child_process';
 
 const BRAVE = { address: '0xb1', pid: 100, class: 'brave-browser', title: 'Cloudflare', mapped: true, at: [10, 310], size: [2540, 1420], workspace: { id: 1 }, focusHistoryID: 1, floating: false };
 const T3 = { address: '0xc1', pid: 200, class: 'com.t3tools.T3Code', title: 'T3', mapped: true, at: [2560, 518], size: [1920, 1080], workspace: { id: 2 }, focusHistoryID: 0, floating: false };
@@ -436,4 +437,16 @@ test('a helper refused after a stop reports the stop, not a helper error', async
     await assert.rejects(t.seat.key({ handle, combo: 'Tab' }), /The owner stopped the agent/);
     assert.equal(t.seat.lease, null);
   } finally { t.cleanup(); }
+});
+
+test('an input helper that ignores the stop is force-killed a moment later', async () => {
+  const controller = new AbortController();
+  const started = Date.now();
+  const running = child('sh', ['-c', 'trap "" TERM; sleep 5'], { env: process.env, timeout: 10000, signal: controller.signal, graceMs: 200 });
+  await tick(100);
+  controller.abort();
+  await assert.rejects(running, /owner stopped/);
+  await tick(400);
+  assert.equal(spawnSync('pgrep', ['-f', 'trap "" TERM; sleep 5']).status, 1, 'the helper is gone');
+  assert.ok(Date.now() - started < 2000);
 });

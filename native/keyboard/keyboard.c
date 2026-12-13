@@ -237,7 +237,6 @@ static void release_held(void) {
     sync_or_die();
 }
 
-
 // -p MS: "paused" on stdout, then a line or the end of stdin, MS at most. 0 when it timed out or a
 // signal came.
 static int pause_for(long ms) {

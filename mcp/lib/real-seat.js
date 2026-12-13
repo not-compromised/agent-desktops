@@ -76,18 +76,28 @@ function baseEnv(seat, runtime) {
   return { ...env, XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: seat.display, HYPRLAND_INSTANCE_SIGNATURE: seat.signature };
 }
 
-function child(command, args, { env, input, timeout, signal }) {
+export function child(command, args, { env, input, timeout, signal, graceMs = 1000 }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new RealSeatError('The owner stopped the agent')); return; }
     const proc = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'], signal, killSignal: 'SIGTERM' });
-    signal?.addEventListener('abort', () => setTimeout(() => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); }, 1000).unref(), { once: true });
     const out = [], err = [];
-    const timer = setTimeout(() => proc.kill('SIGTERM'), timeout);
+    const finish = () => {
+      setTimeout(() => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); }, graceMs).unref();
+    };
+    const onAbort = () => finish();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => { proc.kill('SIGTERM'); finish(); }, timeout);
+    const settle = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
     proc.stdout.on('data', d => out.push(d));
     proc.stderr.on('data', d => err.push(d));
-    proc.on('error', error => { clearTimeout(timer); reject(error.name === 'AbortError' ? new RealSeatError('The owner stopped the agent') : error); });
-    proc.on('close', code => {
+    proc.on('error', error => {
       clearTimeout(timer);
+      if (error.name !== 'AbortError') { settle(); reject(error); return; }
+      finish();
+      reject(new RealSeatError('The owner stopped the agent'));
+    });
+    proc.on('close', code => {
+      settle();
       if (signal?.aborted) reject(new RealSeatError('The owner stopped the agent'));
       else if (code === 0) resolve(Buffer.concat(out));
       else reject(new Error(`${command.split('/').at(-1)} failed: ${Buffer.concat(err).toString().trim() || `exit ${code}`}`));
