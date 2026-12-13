@@ -294,6 +294,8 @@ test('a window the app opens during the session can be driven; its other existin
   t.world.clients = [BRAVE, OTHER, T3];
   try {
     const { handle } = await allowed(t);
+    const first = await t.seat.observe({ handle });
+    await t.seat.click({ handle, frame_id: first.frame_id, x: 200, y: 200 });
     const POPUP = { ...BRAVE, address: '0xb3', title: 'Sign in', at: [400, 500], size: [800, 600], floating: true, focusHistoryID: 0 };
     t.world.clients = [BRAVE, OTHER, POPUP, T3];
     t.world.active = POPUP;
@@ -302,6 +304,21 @@ test('a window the app opens during the session can be driven; its other existin
     await t.seat.key({ handle, combo: 'Tab' });
     t.world.active = OTHER;
     await assert.rejects(t.seat.key({ handle, combo: 'Tab' }), /focus moved to another window/);
+    assert.equal(t.seat.lease, null);
+  } finally { t.cleanup(); }
+});
+
+test('a window that appears without the agent acting stays off limits', async () => {
+  const t = setup();
+  try {
+    const { handle } = await allowed(t);
+    const first = await t.seat.observe({ handle });
+    await t.seat.click({ handle, frame_id: first.frame_id, x: 200, y: 200 });
+    t.advance(60000);
+    const OWNERS = { ...BRAVE, address: '0xb4', title: 'Owner window', focusHistoryID: 0 };
+    t.world.clients = [BRAVE, OWNERS, T3];
+    t.world.active = OWNERS;
+    await assert.rejects(t.seat.type({ handle, text: 'x' }), /focus moved to another window/);
     assert.equal(t.seat.lease, null);
   } finally { t.cleanup(); }
 });

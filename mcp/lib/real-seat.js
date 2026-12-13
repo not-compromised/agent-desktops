@@ -12,6 +12,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CONSENT_WAIT_MS = 45000;
 const CONSENT_LIMIT_MS = 120000;
 const CURSOR_SLACK = 2;
+const ADOPT_MS = 15000;
 const MODMASK = { shift: 1, ctrl: 4, alt: 8, super: 64 };
 
 export class RealSeatError extends Error {}
@@ -194,7 +195,11 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
   const scene = async l => {
     const [clients, monitors, active, cursor, binds] = await Promise.all(['clients', 'monitors', 'activewindow', 'cursorpos', 'binds'].map(w => system.hypr(l.seat, w)));
     const mine = clients.filter(c => c.mapped && c.pid === l.pid);
-    if (active?.pid === l.pid && !l.known.has(active.address) && mine.some(c => c.address === active.address)) l.allowed.add(active.address);
+    for (const c of mine) {
+      if (l.known.has(c.address) || l.allowed.has(c.address)) continue;
+      const opened = l.lastInputAt !== undefined && now() - l.lastInputAt <= ADOPT_MS && c.class === l.class && !isPrivate(c);
+      (opened ? l.allowed : l.known).add(c.address);
+    }
     const window = mine.find(c => c.address === active?.address && l.allowed.has(c.address))
       ?? mine.find(c => c.address === l.address) ?? mine.find(c => l.allowed.has(c.address));
     if (!window) { end('its window closed'); throw new RealSeatError('The window closed; the claim has ended'); }
@@ -317,6 +322,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         l.frame = null;
         await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, 'click', button]);
         await settleCursor(l);
+        l.lastInputAt = now();
         audit('clicked', { x, y, button });
       });
     },
@@ -329,6 +335,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         l.frame = null;
         await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, ...(dy ? ['scroll', String(dy)] : []), ...(dx ? ['hscroll', String(dx)] : [])]);
         await settleCursor(l);
+        l.lastInputAt = now();
         audit('scrolled', { x, y, dy, dx });
       });
     },
@@ -342,6 +349,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         if (conflict) throw new RealSeatError(conflict);
         l.frame = null;
         await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), '--delay', '1', '-T'], `${text}\0`);
+        l.lastInputAt = now();
         audit('typed', { chars: text.length });
       });
     },
@@ -356,6 +364,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         if (conflict) throw new RealSeatError(conflict);
         l.frame = null;
         await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), ...args]);
+        l.lastInputAt = now();
         audit('pressed', { combo });
       });
     },

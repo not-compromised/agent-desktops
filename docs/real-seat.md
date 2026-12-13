@@ -21,7 +21,7 @@ One agent at a time can ask or drive.
 | `real_release` | Gives the screen back |
 | `real_status` | Reports whether an agent is driving, and until when |
 
-The agent's input stays inside the claimed window and any window that app opens during the session, such as a sign-in popup. The app's other windows stay off limits. A point covered by another floating window is refused. Keys need the claimed window focused. Super combinations, hardware (XF86) keys and any key combination your compositor binds are refused, so the agent cannot open a terminal or switch workspaces. Text goes to the input helper on standard input, never on its command line.
+The agent's input stays inside the claimed window and any window of the same app that opens within 15 seconds of the agent's own input, such as a sign-in popup. The app's other windows, including ones you open yourself, stay off limits: focusing one ends the claim. A point covered by another floating window is refused. Keys need the claimed window focused. Super combinations, hardware (XF86) keys and any key combination your compositor binds are refused, so the agent cannot open a terminal or switch workspaces. Text goes to the input helper on standard input, never on its command line.
 
 Set `AGENT_DESKTOP_REAL_SEAT_PRIVATE_CLASSES` to a comma-separated list of window classes, for example a password manager's. Such a window cannot be claimed. While one has focus or overlaps the claimed window, the agent can neither look nor act.
 
