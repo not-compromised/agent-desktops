@@ -440,13 +440,16 @@ test('a helper refused after a stop reports the stop, not a helper error', async
 });
 
 test('an input helper that ignores the stop is force-killed a moment later', async () => {
+  const marker = `sleep 5.${process.pid}`;
+  const alive = () => spawnSync('pgrep', ['-f', `^${marker}$`]).status === 0;
   const controller = new AbortController();
-  const started = Date.now();
-  const running = child('sh', ['-c', 'trap "" TERM; sleep 5'], { env: process.env, timeout: 10000, signal: controller.signal, graceMs: 200 });
+  const running = child('sh', ['-c', `trap "" TERM; exec ${marker}`], { env: process.env, timeout: 10000, signal: controller.signal, graceMs: 200 });
   await tick(100);
+  assert.ok(alive(), 'the helper started');
   controller.abort();
   await assert.rejects(running, /owner stopped/);
-  await tick(400);
-  assert.equal(spawnSync('pgrep', ['-f', 'trap "" TERM; sleep 5']).status, 1, 'the helper is gone');
-  assert.ok(Date.now() - started < 2000);
+  await tick(150);
+  assert.ok(alive(), 'it ignored the stop signal');
+  await tick(300);
+  assert.equal(alive(), false, 'the backstop killed it');
 });

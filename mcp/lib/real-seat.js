@@ -84,10 +84,8 @@ export function child(command, args, { env, input, timeout, signal, graceMs = 10
     const finish = () => {
       setTimeout(() => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); }, graceMs).unref();
     };
-    const onAbort = () => finish();
-    signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => { proc.kill('SIGTERM'); finish(); }, timeout);
-    const settle = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+    const settle = () => clearTimeout(timer);
     proc.stdout.on('data', d => out.push(d));
     proc.stderr.on('data', d => err.push(d));
     proc.on('error', error => {
