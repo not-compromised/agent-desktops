@@ -6,7 +6,7 @@ Agent desktops keep agents away from your own session. Some tasks need that sess
 
 1. The agent calls `real_claim` with a short description of itself and the app it needs, such as `brave-browser`. A popup on your screen names the agent, the window and the time asked for. Only **Allow** starts it. **Deny**, Escape, closing the popup or two minutes without an answer refuse it.
 2. While the agent drives, a red frame surrounds every monitor. A banner at the top shows its name, the time left, and the stop key.
-3. You can stop the agent at any time with `agent-desktop real-seat stop`, which you can bind to a key. The agent also stops when you move the mouse, focus another window, switch that window off screen, close it, or when the allowed time runs out. Every stop is final for that claim. The agent must ask you again.
+3. You can stop the agent at any time with `agent-desktop real-seat stop`. Bind it to a key and the popup and banner name that key. The agent also stops when you move the mouse, focus another window, switch that window off screen, close it, or when the allowed time runs out. Every stop is final for that claim. The agent must ask you again.
 
 One agent at a time can ask or drive.
 
@@ -21,7 +21,7 @@ One agent at a time can ask or drive.
 | `real_release` | Gives the screen back |
 | `real_status` | Reports whether an agent is driving, and until when |
 
-The agent's input stays inside the claimed window and the other windows of the same app. A point covered by another floating window is refused. Keys need the claimed window focused. Super combinations and any key combination your compositor binds are refused, so the agent cannot open a terminal or switch workspaces. Text goes to the input helper on standard input, never on its command line.
+The agent's input stays inside the claimed window and any window that app opens during the session, such as a sign-in popup. The app's other windows stay off limits. A point covered by another floating window is refused. Keys need the claimed window focused. Super combinations, hardware (XF86) keys and any key combination your compositor binds are refused, so the agent cannot open a terminal or switch workspaces. Text goes to the input helper on standard input, never on its command line.
 
 Set `AGENT_DESKTOP_REAL_SEAT_PRIVATE_CLASSES` to a comma-separated list of window classes, for example a password manager's. Such a window cannot be claimed. While one has focus or overlaps the claimed window, the agent can neither look nor act.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Real-seat consent popup and driving frame.
 
-  real-seat-ui.py consent --owner TEXT --window TEXT --minutes N [--timeout SECONDS]
+  real-seat-ui.py consent --owner TEXT --window TEXT --minutes N --stop-hint TEXT [--timeout SECONDS]
       prints allow, deny or timeout
-  real-seat-ui.py overlay --owner TEXT --expires-at EPOCH_MS
+  real-seat-ui.py overlay --owner TEXT --expires-at EPOCH_MS --stop-hint TEXT
       frames every monitor until stopped
 """
 import argparse
@@ -18,7 +18,6 @@ gi.require_version('Gtk4LayerShell', '1.0')
 from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
 
-STOP_KEY = 'Super+Ctrl+Escape'
 CSS = b"""
 window.real-seat-frame { background: transparent; }
 .real-seat-border { border: 6px solid #e5322d; }
@@ -69,7 +68,7 @@ def consent(args):
         box.append(label(args.owner, 'real-seat-detail', wrap=True))
         box.append(label(f'Window: {args.window}', 'real-seat-detail', wrap=True))
         box.append(label(f'For {args.minutes} minutes. It sees only that window. Every click and key is logged. '
-                         f'{STOP_KEY} stops it at any time; moving your mouse pauses it.', 'real-seat-note', wrap=True))
+                         f'Stop it at any time: {args.stop_hint}, or move your mouse.', 'real-seat-note', wrap=True))
         countdown = label('', 'real-seat-note')
         box.append(countdown)
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, halign=Gtk.Align.END)
@@ -140,7 +139,7 @@ def overlay(args):
 
     def tick():
         left = max(0, int(args.expires_at / 1000 - time.time()))
-        text = f'AGENT DRIVING · {args.owner} · {left // 60}:{left % 60:02d} left · {STOP_KEY} stops it'
+        text = f'AGENT DRIVING · {args.owner} · {left // 60}:{left % 60:02d} left · stop: {args.stop_hint}'
         for badge in badges:
             badge.set_text(text)
         return True
@@ -163,9 +162,11 @@ def main():
     ask.add_argument('--window', required=True)
     ask.add_argument('--minutes', type=int, required=True)
     ask.add_argument('--timeout', type=int, default=120)
+    ask.add_argument('--stop-hint', required=True)
     frame = sub.add_parser('overlay')
     frame.add_argument('--owner', required=True)
     frame.add_argument('--expires-at', type=int, required=True)
+    frame.add_argument('--stop-hint', required=True)
     args = parser.parse_args()
     if not LayerShell.is_supported():
         print('deny' if args.mode == 'consent' else '', flush=True)

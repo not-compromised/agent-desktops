@@ -46,9 +46,18 @@ export function bindConflict(binds, combo) {
   const key = parts.pop();
   const mods = parts.map(m => (m === 'win' || m === 'logo' ? 'super' : m));
   if (mods.includes('super')) return 'Super shortcuts belong to the desktop, not the window';
+  if (key.startsWith('xf86')) return 'Hardware keys belong to the desktop, not the window';
   const mask = mods.reduce((sum, m) => sum | (MODMASK[m] ?? 0), 0);
   const hit = binds.find(b => !b.mouse && b.modmask === mask && String(b.key).toLowerCase() === key);
   return hit ? `${combo} is a desktop shortcut (${hit.dispatcher || hit.description || 'bound'})` : null;
+}
+
+export function stopHint(binds) {
+  const bind = binds.find(b => !b.mouse && /\breal-seat stop\b/.test(String(b.arg)));
+  if (!bind) return 'Run "agent-desktop real-seat stop"';
+  const mods = Object.entries({ Super: 64, Ctrl: 4, Alt: 8, Shift: 1 }).filter(([, bit]) => bind.modmask & bit).map(([name]) => name);
+  const key = String(bind.key);
+  return [...mods, key.length > 1 ? key[0].toUpperCase() + key.slice(1).toLowerCase() : key.toUpperCase()].join('+');
 }
 
 export function typingConflict(binds, text) {
@@ -185,7 +194,9 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
   const scene = async l => {
     const [clients, monitors, active, cursor, binds] = await Promise.all(['clients', 'monitors', 'activewindow', 'cursorpos', 'binds'].map(w => system.hypr(l.seat, w)));
     const mine = clients.filter(c => c.mapped && c.pid === l.pid);
-    const window = mine.find(c => c.address === l.address) ?? (active?.pid === l.pid ? mine.find(c => c.address === active.address) : undefined);
+    if (active?.pid === l.pid && !l.known.has(active.address) && mine.some(c => c.address === active.address)) l.allowed.add(active.address);
+    const window = mine.find(c => c.address === active?.address && l.allowed.has(c.address))
+      ?? mine.find(c => c.address === l.address) ?? mine.find(c => l.allowed.has(c.address));
     if (!window) { end('its window closed'); throw new RealSeatError('The window closed; the claim has ended'); }
     if (window.address !== l.address) { l.address = window.address; l.frame = null; }
     const shown = visibleWorkspaces(monitors);
@@ -229,17 +240,20 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
   const settle = async (l, decision) => {
     if (lease !== l) return { handle: l.handle, state: 'ended' };
     if (decision !== 'allow') { end(decision === 'deny' ? 'the owner denied it' : 'no answer', 'denied'); return { handle: l.handle, state: 'denied' }; }
+    const before = await system.hypr(l.seat, 'clients');
+    l.known = new Set(before.filter(c => c.pid === l.pid && c.address !== l.address).map(c => c.address));
+    l.allowed = new Set([l.address]);
     l.state = 'active';
     l.startedAt = now();
     l.expiresAt = l.startedAt + l.minutes * 60000;
     writePrivate(ticketFile, `${l.ticket}\n${l.seat.display}\n`);
     writePrivate(stateFile, JSON.stringify({ active: true, host, owner: l.owner, window_class: l.class, window_title: l.title,
       started_at: new Date(l.startedAt).toISOString(), expires_at: new Date(l.expiresAt).toISOString(), expires_at_ms: l.expiresAt }));
-    l.overlay = system.ui(l.seat, ['overlay', '--owner', l.owner, '--expires-at', String(l.expiresAt)]);
+    l.overlay = system.ui(l.seat, ['overlay', '--owner', l.owner, '--expires-at', String(l.expiresAt), '--stop-hint', l.stopHint]);
     watch();
     audit('allowed', { minutes: l.minutes });
     try { await system.focus(l.seat, l.address); } catch (error) { console.error('real-seat focus failed:', error.message); }
-    void notify('Agent is driving your screen', `${l.owner} — Super+Ctrl+Escape stops it`);
+    void notify('Agent is driving your screen', `${l.owner} — ${l.stopHint} to stop it`);
     return activeResult(l);
   };
   const awaitDecision = l => Promise.race([l.settled,
@@ -247,15 +261,17 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
 
   const ask = async (owner, window_class, minutes) => {
     const seat = await system.seat();
-    const clients = (await system.hypr(seat, 'clients')).filter(c => c.mapped);
+    const [all, binds] = await Promise.all([system.hypr(seat, 'clients'), system.hypr(seat, 'binds')]);
+    const clients = all.filter(c => c.mapped);
     const matches = clients.filter(c => c.class.toLowerCase() === window_class.toLowerCase()).sort((a, b) => a.focusHistoryID - b.focusHistoryID);
     if (!matches.length) throw new RealSeatError(`No ${window_class} window is open. Open windows: ${[...new Set(clients.map(c => c.class))].join(', ') || 'none'}`);
     const target = matches[0];
     if (isPrivate(target)) throw new RealSeatError(`${target.class} is a private app and cannot be driven`);
     const capped = Math.min(Math.max(1, Math.round(minutes)), maxMinutes);
     lease = { handle: `real-${randomBytes(16).toString('hex')}`, ticket: randomBytes(32).toString('hex'), owner, seat, minutes: capped,
-      address: target.address, pid: target.pid, class: target.class, title: target.title, state: 'pending', frame: null, cursor: null };
-    lease.consent = system.ui(seat, ['consent', '--owner', owner, '--window', `${target.class} — ${target.title}`.slice(0, 160), '--minutes', String(capped), '--timeout', String(CONSENT_LIMIT_MS / 1000)]);
+      address: target.address, pid: target.pid, class: target.class, title: target.title, state: 'pending', frame: null, cursor: null,
+      known: new Set(), allowed: new Set([target.address]), stopHint: stopHint(binds) };
+    lease.consent = system.ui(seat, ['consent', '--owner', owner, '--window', `${target.class} — ${target.title}`.slice(0, 160), '--minutes', String(capped), '--timeout', String(CONSENT_LIMIT_MS / 1000), '--stop-hint', lease.stopHint]);
     const l = lease;
     const decision = Promise.race([l.consent.done, new Promise(resolve => setTimeout(() => resolve('timeout'), CONSENT_LIMIT_MS + 5000).unref?.())]);
     l.settled = decision.then(d => settle(l, d)).catch(error => { if (lease === l) end(error.message, 'failed'); return { handle: l.handle, state: 'ended' }; });
@@ -336,7 +352,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const s = await scene(l);
         guardPrivate(s);
         guardFocus(l, s);
-        const conflict = bindConflict(s.binds, combo);
+        const conflict = bindConflict(s.binds, args[0]);
         if (conflict) throw new RealSeatError(conflict);
         l.frame = null;
         await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), ...args]);

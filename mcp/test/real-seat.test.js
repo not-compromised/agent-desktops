@@ -23,7 +23,8 @@ function fakeDesktop() {
     ],
     active: T3,
     cursor: { x: 3000, y: 900 },
-    binds: [{ modmask: 64, key: 'Return', dispatcher: 'exec', mouse: false }, { modmask: 0, key: 'Print', dispatcher: 'exec', mouse: false }],
+    binds: [{ modmask: 64, key: 'Return', dispatcher: 'exec', mouse: false }, { modmask: 0, key: 'Print', dispatcher: 'exec', mouse: false },
+      { modmask: 4, key: 'Return', dispatcher: 'exec', mouse: false }, { modmask: 68, key: 'ESCAPE', dispatcher: 'exec', arg: 'agent-desktop real-seat stop', mouse: false }],
     answers: [],
     popups: [],
     overlays: [],
@@ -101,6 +102,8 @@ test('nothing reaches the real screen until the owner clicks Allow', async () =>
     assert.equal(state.expires_at_ms - Date.parse(state.started_at), 20 * 60000);
     assert.equal(t.world.overlays.length, 1);
     assert.equal(t.world.active.address, BRAVE.address, 'the claimed window is brought forward');
+    assert.deepEqual(t.world.popups[0].args.slice(-2), ['--stop-hint', 'Super+Ctrl+Escape']);
+    assert.deepEqual(t.world.overlays[0].args.slice(-2), ['--stop-hint', 'Super+Ctrl+Escape']);
   } finally { t.cleanup(); }
 });
 
@@ -235,6 +238,8 @@ test('desktop shortcuts are refused so the agent stays inside the window', async
     const { handle } = await allowed(t);
     await assert.rejects(t.seat.key({ handle, combo: 'super+Return' }), /Super shortcuts/);
     await assert.rejects(t.seat.key({ handle, combo: 'Print' }), /desktop shortcut/);
+    await assert.rejects(t.seat.key({ handle, combo: 'ctrl+enter' }), /desktop shortcut/, 'aliases are checked as the key they send');
+    await assert.rejects(t.seat.key({ handle, combo: 'XF86PowerOff' }), /Hardware keys/);
     await t.seat.key({ handle, combo: 'ctrl+l' });
     assert.deepEqual(t.world.input.at(-1).slice(2), [['--layout', 'us', 'ctrl+l'], undefined]);
   } finally { t.cleanup(); }
@@ -270,5 +275,33 @@ test('real-screen tools exist only when the computer turns them on', async () =>
     assert.ok(!(await names(null)).some(name => name.startsWith('real_')));
     assert.deepEqual((await names(t.seat)).filter(name => name.startsWith('real_')),
       ['real_claim', 'real_observe', 'real_click', 'real_scroll', 'real_type', 'real_key', 'real_release', 'real_status']);
+  } finally { t.cleanup(); }
+});
+
+test('without a stop key bound, the popup tells the owner the stop command instead', async () => {
+  const t = setup();
+  try {
+    t.world.binds = t.world.binds.filter(b => !String(b.arg).includes('real-seat'));
+    t.seat.claim({ owner: 'thread', window_class: 'brave-browser' });
+    await tick(1);
+    assert.deepEqual(t.world.popups[0].args.slice(-2), ['--stop-hint', 'Run "agent-desktop real-seat stop"']);
+  } finally { t.cleanup(); }
+});
+
+test('a window the app opens during the session can be driven; its other existing windows cannot', async () => {
+  const t = setup();
+  const OTHER = { ...BRAVE, address: '0xb2', title: 'Bank - Brave', focusHistoryID: 3 };
+  t.world.clients = [BRAVE, OTHER, T3];
+  try {
+    const { handle } = await allowed(t);
+    const POPUP = { ...BRAVE, address: '0xb3', title: 'Sign in', at: [400, 500], size: [800, 600], floating: true, focusHistoryID: 0 };
+    t.world.clients = [BRAVE, OTHER, POPUP, T3];
+    t.world.active = POPUP;
+    const frame = await t.seat.observe({ handle });
+    assert.equal(frame.title, 'Sign in');
+    await t.seat.key({ handle, combo: 'Tab' });
+    t.world.active = OTHER;
+    await assert.rejects(t.seat.key({ handle, combo: 'Tab' }), /focus moved to another window/);
+    assert.equal(t.seat.lease, null);
   } finally { t.cleanup(); }
 });
