@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { HandleError, leaseGeneration } from './leases.js';
 import { createObservation } from './observation.js';
+import { registerRealSeatTools } from './real-seat.js';
 
 
 const text = t => ({ content: [{ type: 'text', text: t }] });
@@ -14,7 +15,7 @@ function windowsText(ws) {
   return ws.map(w => `${w.focused ? '*' : ' '} [${w.class}] ${w.title}  at ${w.x},${w.y} ${w.w}x${w.h}`).join('\n');
 }
 
-export function buildServer({ leases, nest, host, lifecycle }) {
+export function buildServer({ leases, nest, host, lifecycle, realSeat = null }) {
   const placement = nest.placement || 'background desktop; open Agent Desktops from the app launcher to watch or take control';
   const server = new McpServer({ name: 'hypr-desktop', version: '1.0.0' });
 
@@ -219,5 +220,6 @@ export function buildServer({ leases, nest, host, lifecycle }) {
       structuredContent: result, ...(result.satisfied ? {} : { isError: true }) };
   }, false));
 
+  if (realSeat) registerRealSeatTools(server, realSeat);
   return server;
 }

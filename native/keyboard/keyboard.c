@@ -39,7 +39,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "virtual-keyboard-unstable-v1-client-protocol.h"
-#include "../common/agent-endpoint.h"
+#include "../common/endpoint.h"
 #include "../common/roundtrip.h"
 
 static struct wl_seat *seat;
@@ -439,7 +439,7 @@ static int do_text(const char *s, int run) {
 
 // Connects to the compositor and puts a keyboard with this keymap on its seat (kbd); 0, said, if not.
 static int kbd_connect(void) {
-    display = agent_desktop_connect();
+    display = endpoint_connect();
     if (!display) { fprintf(stderr, "omabox-keyboard: cannot connect to Wayland display\n"); return 0; }
     struct wl_registry *reg = wl_display_get_registry(display);
     wl_registry_add_listener(reg, &registry_listener, NULL);
@@ -534,8 +534,8 @@ static char **stdin_texts(int *argc, char **argv, int first) {
 }
 
 int main(int argc, char **argv) {
-    if (!agent_desktop_endpoint()) {
-        fprintf(stderr, "%s: refusing non-agent Wayland endpoint\n", argv[0]);
+    if (!endpoint_allowed()) {
+        fprintf(stderr, "%s: " ENDPOINT_REFUSAL "\n", argv[0]);
         return 2;
     }
     unsetenv("WAYLAND_SOCKET");   // only the socket in WAYLAND_DISPLAY, never an inherited connection

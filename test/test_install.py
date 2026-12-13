@@ -29,7 +29,7 @@ class InstallTests(unittest.TestCase):
         if args[0] == 'bash' and str(args[1]).endswith('/scripts/build-native.sh'):
             output = Path(kwargs['cwd']) / 'native/bin'
             output.mkdir(parents=True, exist_ok=True)
-            for helper in ('keyboard', 'pointer', 'still', 'held'):
+            for helper in ('keyboard', 'pointer', 'still', 'held', 'real-keyboard', 'real-pointer'):
                 binary = output / f'agent-desktop-{helper}'
                 binary.write_text('#!/bin/sh\nexit 0\n')
                 binary.chmod(0o755)
@@ -188,7 +188,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(len(builds), 1)
         self.assertNotEqual(builds[0][1]['cwd'], SOURCE)
         root = self.home / '.local/share/agent-desktop/package'
-        for helper in ('keyboard', 'pointer', 'still', 'held'):
+        for helper in ('keyboard', 'pointer', 'still', 'held', 'real-keyboard', 'real-pointer'):
             self.assertTrue(os.access(root / f'native/bin/agent-desktop-{helper}', os.X_OK))
 
     def test_xvfb_staging_does_not_compile_native_wayland_helpers(self):
@@ -266,7 +266,7 @@ class InstallTests(unittest.TestCase):
         (source / '.packaged').touch()
         output = source / 'native/bin'
         output.mkdir(exist_ok=True)
-        for helper in ('keyboard', 'pointer', 'still', 'held'):
+        for helper in ('keyboard', 'pointer', 'still', 'held', 'real-keyboard', 'real-pointer'):
             binary = output / f'agent-desktop-{helper}'
             binary.write_text('#!/bin/sh\nexit 0\n')
             binary.chmod(0o755)

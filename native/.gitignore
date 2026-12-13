@@ -4,3 +4,5 @@ bin/
 keyboard/omabox-keyboard
 pointer/omabox-pointer
 still/omabox-still
+keyboard/omabox-real-keyboard
+pointer/omabox-real-pointer

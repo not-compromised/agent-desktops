@@ -42,6 +42,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!name) throw new Error("usage: agent-desktop tool NAME 'JSON_ARGUMENTS'");
     const args = JSON.parse(json);
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('tool arguments must be a JSON object');
+    if (name === 'real_observe') throw new Error('real_observe needs native MCP tools: screenshots of the real screen are never saved to disk');
     const result = saveImages(await invokeDesktop(name, args));
     console.log(JSON.stringify(result, null, 2));
     if (result.isError) process.exitCode = 1;

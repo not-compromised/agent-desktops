@@ -8,6 +8,7 @@
 #   agent-desktop start|stop|restart [N|all]
 #   agent-desktop env [N]              export lines for desktop N (starts it if needed)
 #   agent-desktop run [N] -- <cmd>     run <cmd> inside desktop N, by hand
+#   agent-desktop real-seat stop|status stop an agent driving the real screen
 #
 # Each desktop has its own Wayland socket, X display and virtual seat, reachable
 # under stable names (wayland-agent-N, :9N, hypr/agent-N) that this script keeps
@@ -249,6 +250,26 @@ cmd_status() {
   echo "leases: the hypr-desktop MCP status tool (endpoint in ~/.local/share/hypr-desktop/url)"
 }
 
+cmd_real_seat() {
+  local dir="$RUN/real-seat"
+  case "${1:-}" in
+    stop)
+      rm -f -- "$dir/ticket"
+      for _ in $(seq 1 20); do
+        [ -e "$dir/state.json" ] || { say "the agent no longer drives this screen"; return 0; }
+        sleep 0.1
+      done
+      rm -f -- "$dir/state.json"
+      say "stopped; the desktop service did not answer, so its claim was cleared here"
+      ;;
+    status)
+      if [ -r "$dir/state.json" ] && [ -e "$dir/ticket" ]; then cat "$dir/state.json"; echo
+      else echo '{"active":false}'; fi
+      ;;
+    *) die "usage: agent-desktop real-seat stop|status" ;;
+  esac
+}
+
 slots_arg() {
   case "${1:-}" in
     all) active_slots ;;
@@ -265,6 +286,7 @@ case "${1:-}" in
   status) cmd_status ;;
   env) cmd_env "${2:-}" ;;
   run) shift; cmd_run "$@" ;;
+  real-seat) cmd_real_seat "${2:-}" ;;
   _supervise) cmd_supervise "$2" ;;
   _exit)
     nest_hyprctl "$2" dispatch 'hl.dsp.exit()' >/dev/null 2>&1 || true
@@ -275,6 +297,6 @@ case "${1:-}" in
     done
     ;;
   _nest-ready) cmd_nest_ready ;;
-  -h|--help|"") sed -n '2,14p' "$self"; [ -n "${1:-}" ] || exit 1 ;;
+  -h|--help|"") sed -n '2,15p' "$self"; [ -n "${1:-}" ] || exit 1 ;;
   *) die "unknown command: $1" ;;
 esac

@@ -30,7 +30,7 @@ Restart your agent CLI to discover the installed skill. Ask it to use an agent d
 agent-desktop tool status '{}'
 ```
 
-Local desktops need neither T3 nor remote networking. Requirements are Hyprland 0.55 or later with Lua configuration, systemd user services, Node.js 20+, Python 3.11+, GTK 3, PyGObject, WebKitGTK 4.1, WayVNC, jq, grim, Wayland, xkbcommon, Xwayland, D-Bus and AT-SPI 2. Source setup also needs npm, a C compiler, make, pkg-config, wayland-scanner and the Wayland/xkbcommon development files. It compiles the native helpers before changing services. Packages must include the compiled helpers. Optional `--monitor DP-1`, `--port 7873`, and first-install `--no-start` flags are available through `agent-desktops setup --help`.
+Local desktops need neither T3 nor remote networking. Requirements are Hyprland 0.55 or later with Lua configuration, systemd user services, Node.js 20+, Python 3.11+, GTK 3, PyGObject, WebKitGTK 4.1, WayVNC, jq, grim, Wayland, xkbcommon, Xwayland, D-Bus and AT-SPI 2. Source setup also needs npm, a C compiler, make, pkg-config, wayland-scanner and the Wayland/xkbcommon development files. It compiles the native helpers before changing services. Packages must include the compiled helpers. Real-screen control also needs GTK 4 and gtk4-layer-shell. Optional `--monitor DP-1`, `--port 7873`, and first-install `--no-start` flags are available through `agent-desktops setup --help`.
 
 Agent input uses physical keyboard mappings and bounded pointer gestures. The `drag` tool takes the latest `frame_id`, starting `x`/`y`, destination `to_x`/`to_y` and optional `duration_ms`. A gesture releases its button before returning. Keyboard and pointer helpers are adapted from [Omabox](native/UPSTREAM.md) and refuse targets outside the selected agent desktop.
 
@@ -47,6 +47,8 @@ The viewer follows this computer's active Omarchy palette without interrupting s
 Desktop input and browser profiles are separate. Agents retain the logged-in user's filesystem and command permissions. Commands and input renew leases; observation and watching do not. Abandoned desktops close after the configured idle timeout, 30 minutes by default. The countdown shows the actual deadline. Use a bounded keep-open override for deliberate waits. Browser profiles survive release. Claiming a desktop inhibits normal idle sleep until release or expiry.
 
 Agents can also capture visible window regions and motion bursts, inspect managed accessibility trees, use structured window actions, and hold keys or buttons across calls with an automatic deadline. See [desktop tools](docs/desktop-tools.md).
+
+Optional real-screen control lets an agent drive one window of your own Hyprland session, such as a browser you are signed in to, after you click **Allow** on a popup there. A red frame marks every monitor while it drives. Moving your mouse, switching windows or running `agent-desktop real-seat stop` ends it. It is off unless the service runs with `AGENT_DESKTOP_REAL_SEAT=on`. See [real screen](docs/real-seat.md).
 
 ## Backends and audio
 

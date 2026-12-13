@@ -29,7 +29,7 @@
 #include <wayland-client.h>
 
 #include "wlr-virtual-pointer-unstable-v1-client-protocol.h"
-#include "../common/agent-endpoint.h"
+#include "../common/endpoint.h"
 #include "../common/roundtrip.h"
 
 static struct wl_seat *seat;
@@ -199,8 +199,8 @@ static void commands(struct zwlr_virtual_pointer_v1 *ptr, int argc, char **argv,
 int main(int argc, char **argv) {
     // Only ever the socket in WAYLAND_DISPLAY: libwayland would prefer an inherited WAYLAND_SOCKET,
     // which could be a connection to another compositor, the user's real one (finding 63).
-    if (!agent_desktop_endpoint()) {
-        fprintf(stderr, "%s: refusing non-agent Wayland endpoint\n", argv[0]);
+    if (!endpoint_allowed()) {
+        fprintf(stderr, "%s: " ENDPOINT_REFUSAL "\n", argv[0]);
         return 2;
     }
     unsetenv("WAYLAND_SOCKET");
@@ -219,7 +219,7 @@ int main(int argc, char **argv) {
     if (i >= argc) usage();
     commands(NULL, argc, argv, i, ew, eh, 0);
 
-    display = agent_desktop_connect();
+    display = endpoint_connect();
     if (!display) { fprintf(stderr, "omabox-pointer: cannot connect to $WAYLAND_DISPLAY\n"); return 1; }
     struct wl_registry *registry = wl_display_get_registry(display);
     wl_registry_add_listener(registry, &registry_listener, NULL);
