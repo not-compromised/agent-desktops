@@ -77,6 +77,8 @@ def consent(args):
         allow = Gtk.Button(label=f'Allow for {args.minutes} min')
         allow.add_css_class('real-seat-allow')
         allow.connect('clicked', lambda *_: finish('allow'))
+        allow.set_sensitive(False)
+        GLib.timeout_add(1000, lambda: allow.set_sensitive(True) or False)
         buttons.append(deny)
         buttons.append(allow)
         box.append(buttons)

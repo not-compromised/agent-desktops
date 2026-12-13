@@ -28,7 +28,10 @@ function fakeDesktop() {
     answers: [],
     popups: [],
     overlays: [],
-    input: []
+    input: [],
+    signals: [],
+    holdTyping: false,
+    clientsGate: null
   };
   const ui = (seat, args) => {
     let finish;
@@ -42,19 +45,25 @@ function fakeDesktop() {
     async seat() { return { signature: 'real', display: 'wayland-1' }; },
     async hypr(_seat, what) {
       await Promise.resolve();
+      if (what === 'clients' && world.clientsGate) await world.clientsGate;
       return { clients: world.clients, monitors: world.monitors, activewindow: world.active, cursorpos: world.cursor, binds: world.binds,
         devices: { keyboards: [{ main: true, layout: 'us', variant: '', options: '' }] } }[what];
     },
     async focus(_seat, address) { world.active = world.clients.find(c => c.address === address); },
     async capture(_seat, rect, scale) { world.input.push(['capture', rect, scale]); return Buffer.from('png'); },
-    async pointer(_seat, ticket, args) {
+    async pointer(_seat, ticket, args, signal) {
       world.input.push(['pointer', ticket, args]);
+      world.signals.push(signal);
       const move = args.indexOf('move');
       if (move >= 0) world.cursor = { x: Number(args[move + 1]) + 0, y: Number(args[move + 2]) + 300 };
       const target = world.clients.find(c => c.address === BRAVE.address);
       if (target) world.active = target;
     },
-    async keyboard(_seat, ticket, args, input) { world.input.push(['keyboard', ticket, args, input]); }
+    async keyboard(_seat, ticket, args, input, signal) {
+      world.input.push(['keyboard', ticket, args, input]);
+      world.signals.push(signal);
+      if (world.holdTyping) await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('helper killed')), { once: true }));
+    }
   };
   return { world, system, ui };
 }
@@ -240,6 +249,9 @@ test('desktop shortcuts are refused so the agent stays inside the window', async
     await assert.rejects(t.seat.key({ handle, combo: 'Print' }), /desktop shortcut/);
     await assert.rejects(t.seat.key({ handle, combo: 'ctrl+enter' }), /desktop shortcut/, 'aliases are checked as the key they send');
     await assert.rejects(t.seat.key({ handle, combo: 'XF86PowerOff' }), /Hardware keys/);
+    await assert.rejects(t.seat.key({ handle, combo: 'Super_L' }), /Super shortcuts/);
+    t.world.binds.push({ modmask: 8, key: '', keycode: 10, dispatcher: 'workspace', mouse: false });
+    await assert.rejects(t.seat.key({ handle, combo: 'alt+1' }), /desktop shortcut/, 'binds made by keycode count too');
     await t.seat.key({ handle, combo: 'ctrl+l' });
     assert.deepEqual(t.world.input.at(-1).slice(2), [['--layout', 'us', 'ctrl+l'], undefined]);
   } finally { t.cleanup(); }
@@ -320,5 +332,79 @@ test('a window that appears without the agent acting stays off limits', async ()
     t.world.active = OWNERS;
     await assert.rejects(t.seat.type({ handle, text: 'x' }), /focus moved to another window/);
     assert.equal(t.seat.lease, null);
+  } finally { t.cleanup(); }
+});
+
+test('the stop key kills typing that is already under way', async () => {
+  const t = setup();
+  try {
+    const { handle } = await allowed(t);
+    t.world.holdTyping = true;
+    const typing = t.seat.type({ handle, text: 'a long paragraph' });
+    await tick(5);
+    rmSync(join(t.dir, 'ticket'));
+    await tick(30);
+    await assert.rejects(typing, /stopped|killed/);
+    assert.equal(t.world.signals.at(-1).aborted, true);
+    assert.equal(t.seat.lease, null);
+  } finally { t.cleanup(); }
+});
+
+test('switching windows with the keyboard ends the claim before the agent clicks', async () => {
+  const t = setup();
+  try {
+    const { handle } = await allowed(t);
+    const frame = await t.seat.observe({ handle });
+    t.world.active = T3;
+    await assert.rejects(t.seat.click({ handle, frame_id: frame.frame_id, x: 100, y: 100 }), /focus moved to another window/);
+    assert.equal(t.world.input.filter(i => i[0] === 'pointer').length, 0);
+  } finally { t.cleanup(); }
+});
+
+test('a scratchpad shown over the window ends the claim instead of being screenshotted', async () => {
+  const t = setup();
+  try {
+    const { handle } = await allowed(t);
+    t.world.monitors[0].specialWorkspace = { id: -98 };
+    await assert.rejects(t.seat.observe({ handle }), /switched away/);
+    assert.equal(t.world.input.filter(i => i[0] === 'capture').length, 0);
+  } finally { t.cleanup(); }
+});
+
+test('releasing while Allow is being applied leaves no ticket or frame behind', async () => {
+  const t = setup();
+  try {
+    const claim = t.seat.claim({ owner: 'thread', window_class: 'brave-browser' });
+    await tick(1);
+    let open;
+    t.world.clientsGate = new Promise(resolve => { open = resolve; });
+    t.world.popups[0].answer('allow');
+    await tick(1);
+    t.seat.release({ handle: t.seat.lease.handle });
+    t.world.clientsGate = null;
+    open();
+    assert.equal((await claim).state, 'ended');
+    assert.equal(existsSync(join(t.dir, 'ticket')), false);
+    assert.equal(existsSync(join(t.dir, 'state.json')), false);
+    assert.equal(t.world.overlays.length, 0);
+  } finally { t.cleanup(); }
+});
+
+test('the service notices the owner taking over even while the agent is idle', async () => {
+  const t = setup();
+  try {
+    await allowed(t);
+    t.world.active = T3;
+    await tick(1300);
+    assert.equal(t.seat.lease, null);
+    assert.equal(t.world.overlays[0].stopped, true);
+  } finally { t.cleanup(); }
+});
+
+test('private classes match whatever case the app reports', async () => {
+  const t = setup({ privateClasses: ['COM.BITWARDEN.DESKTOP'] });
+  try {
+    t.world.clients = [BRAVE, T3, VAULT];
+    await assert.rejects(t.seat.claim({ owner: 'thread', window_class: 'com.bitwarden.desktop' }), /private app/);
   } finally { t.cleanup(); }
 });

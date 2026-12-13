@@ -13,6 +13,7 @@ const CONSENT_WAIT_MS = 45000;
 const CONSENT_LIMIT_MS = 120000;
 const CURSOR_SLACK = 2;
 const ADOPT_MS = 15000;
+const SCENE_MS = 1000;
 const MODMASK = { shift: 1, ctrl: 4, alt: 8, super: 64 };
 
 export class RealSeatError extends Error {}
@@ -36,7 +37,7 @@ export function layoutBox(monitors) {
 }
 
 const visibleWorkspaces = monitors => new Set(monitors.filter(m => !m.disabled)
-  .flatMap(m => [m.activeWorkspace?.id, m.specialWorkspace?.id].filter(id => id !== undefined && id !== 0)));
+  .map(m => (m.specialWorkspace?.id ? m.specialWorkspace.id : m.activeWorkspace?.id)).filter(id => id !== undefined && id !== 0));
 const rectOf = c => ({ x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] });
 const contains = (r, x, y) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -48,8 +49,9 @@ export function bindConflict(binds, combo) {
   const mods = parts.map(m => (m === 'win' || m === 'logo' ? 'super' : m));
   if (mods.includes('super')) return 'Super shortcuts belong to the desktop, not the window';
   if (key.startsWith('xf86')) return 'Hardware keys belong to the desktop, not the window';
+  if (/^(super|meta|hyper)_[lr]$/.test(key)) return 'Super shortcuts belong to the desktop, not the window';
   const mask = mods.reduce((sum, m) => sum | (MODMASK[m] ?? 0), 0);
-  const hit = binds.find(b => !b.mouse && b.modmask === mask && String(b.key).toLowerCase() === key);
+  const hit = binds.find(b => !b.mouse && b.modmask === mask && (String(b.key ?? '').toLowerCase() === key || !b.key));
   return hit ? `${combo} is a desktop shortcut (${hit.dispatcher || hit.description || 'bound'})` : null;
 }
 
@@ -64,7 +66,7 @@ export function stopHint(binds) {
 export function typingConflict(binds, text) {
   const letters = new Set([...text.toLowerCase()]);
   const hit = binds.find(b => !b.mouse && (b.modmask === 0 || b.modmask === 1) && String(b.key).length === 1 && letters.has(String(b.key).toLowerCase()));
-  return hit ? `typing "${hit.key}" would trigger a desktop shortcut` : null;
+  return hit ? 'the text contains a key that triggers a desktop shortcut' : null;
 }
 
 function baseEnv(seat, runtime) {
@@ -73,17 +75,19 @@ function baseEnv(seat, runtime) {
   return { ...env, XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: seat.display, HYPRLAND_INSTANCE_SIGNATURE: seat.signature };
 }
 
-function child(command, args, { env, input, timeout }) {
+function child(command, args, { env, input, timeout, signal }) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (signal?.aborted) { reject(new RealSeatError('The owner stopped the agent')); return; }
+    const proc = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'], signal, killSignal: 'SIGTERM' });
     const out = [], err = [];
     const timer = setTimeout(() => proc.kill('SIGTERM'), timeout);
     proc.stdout.on('data', d => out.push(d));
     proc.stderr.on('data', d => err.push(d));
-    proc.on('error', error => { clearTimeout(timer); reject(error); });
+    proc.on('error', error => { clearTimeout(timer); reject(error.name === 'AbortError' ? new RealSeatError('The owner stopped the agent') : error); });
     proc.on('close', code => {
       clearTimeout(timer);
-      if (code === 0) resolve(Buffer.concat(out));
+      if (signal?.aborted) reject(new RealSeatError('The owner stopped the agent'));
+      else if (code === 0) resolve(Buffer.concat(out));
       else reject(new Error(`${command.split('/').at(-1)} failed: ${Buffer.concat(err).toString().trim() || `exit ${code}`}`));
     });
     proc.stdin.on('error', () => {});
@@ -121,11 +125,11 @@ export function createRealSeatSystem({ runtime, signature = null, helpers = join
         { env: baseEnv(seat, runtime), encoding: 'buffer', timeout: 15000 });
       return stdout;
     },
-    pointer(seat, ticket, args) {
-      return child(join(helpers, 'agent-desktop-real-pointer'), args, { env: { ...baseEnv(seat, runtime), AGENT_DESKTOP_REAL_SEAT_TICKET: ticket }, timeout: 8000 });
+    pointer(seat, ticket, args, signal) {
+      return child(join(helpers, 'agent-desktop-real-pointer'), args, { env: { ...baseEnv(seat, runtime), AGENT_DESKTOP_REAL_SEAT_TICKET: ticket }, timeout: 8000, signal });
     },
-    keyboard(seat, ticket, args, input) {
-      return child(join(helpers, 'agent-desktop-real-keyboard'), args, { env: { ...baseEnv(seat, runtime), AGENT_DESKTOP_REAL_SEAT_TICKET: ticket }, input, timeout: 60000 });
+    keyboard(seat, ticket, args, input, signal) {
+      return child(join(helpers, 'agent-desktop-real-keyboard'), args, { env: { ...baseEnv(seat, runtime), AGENT_DESKTOP_REAL_SEAT_TICKET: ticket }, input, timeout: 60000, signal });
     },
     ui(seat, args) {
       const env = { ...baseEnv(seat, runtime), ...(existsSync(layerShell) ? { LD_PRELOAD: layerShell } : {}) };
@@ -145,8 +149,9 @@ export function createRealSeatSystem({ runtime, signature = null, helpers = join
 export function createRealSeat({ system, runtime, logFile, host, privateClasses = [], notify = async () => {}, now = () => Date.now(), maxMinutes = 120, pollMs = 500 }) {
   const dir = join(runtime, 'agent-desktop/real-seat');
   const ticketFile = join(dir, 'ticket'), stateFile = join(dir, 'state.json');
-  const isPrivate = c => privateClasses.includes(c.class);
-  let lease = null, watcher = null, claiming = false;
+  const privateSet = new Set(privateClasses.map(c => c.toLowerCase()));
+  const isPrivate = c => privateSet.has(String(c.class).toLowerCase());
+  let lease = null, watcher = null, claiming = false, lastScene = 0;
 
   const audit = (event, detail = {}) => {
     try {
@@ -157,7 +162,8 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
   const writePrivate = (file, text) => {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, text, { mode: 0o600 });
+    rmSync(tmp, { force: true });
+    writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
     renameSync(tmp, file);
   };
   const clearFiles = () => { rmSync(ticketFile, { force: true }); rmSync(stateFile, { force: true }); };
@@ -167,6 +173,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
     if (!lease) return;
     const ended = lease;
     clearFiles();
+    ended.abort.abort();
     ended.consent?.stop();
     ended.overlay?.stop();
     if (ended.state === 'active') void notify('Agent stopped driving', `${ended.owner}: ${reason}`);
@@ -180,6 +187,11 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
       if (!lease || lease.state !== 'active') return;
       if (!existsSync(ticketFile)) end('stopped by the owner', 'stopped');
       else if (now() >= lease.expiresAt) end('its time ran out', 'expired');
+      else if (Date.now() - lastScene >= SCENE_MS) {
+        lastScene = Date.now();
+        const l = lease;
+        void serial(async () => { if (lease === l) guardFocus(l, await scene(l)); }).catch(() => {});
+      }
     }, pollMs);
     watcher.unref?.();
   };
@@ -207,6 +219,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
     const shown = visibleWorkspaces(monitors);
     if (!shown.has(window.workspace?.id)) throw takeover('the owner switched away from the window');
     if (l.cursor && Math.hypot(cursor.x - l.cursor.x, cursor.y - l.cursor.y) > CURSOR_SLACK) throw takeover('the owner moved the mouse');
+    if (lease !== l) throw new RealSeatError('The claim has ended');
     const others = clients.filter(c => c.mapped && c.pid !== l.pid && shown.has(c.workspace?.id));
     return { window, rect: rectOf(window), monitors, active, cursor, binds, others };
   };
@@ -246,6 +259,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
     if (lease !== l) return { handle: l.handle, state: 'ended' };
     if (decision !== 'allow') { end(decision === 'deny' ? 'the owner denied it' : 'no answer', 'denied'); return { handle: l.handle, state: 'denied' }; }
     const before = await system.hypr(l.seat, 'clients');
+    if (lease !== l) return { handle: l.handle, state: 'ended' };
     l.known = new Set(before.filter(c => c.pid === l.pid && c.address !== l.address).map(c => c.address));
     l.allowed = new Set([l.address]);
     l.state = 'active';
@@ -255,9 +269,11 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
     writePrivate(stateFile, JSON.stringify({ active: true, host, owner: l.owner, window_class: l.class, window_title: l.title,
       started_at: new Date(l.startedAt).toISOString(), expires_at: new Date(l.expiresAt).toISOString(), expires_at_ms: l.expiresAt }));
     l.overlay = system.ui(l.seat, ['overlay', '--owner', l.owner, '--expires-at', String(l.expiresAt), '--stop-hint', l.stopHint]);
-    watch();
     audit('allowed', { minutes: l.minutes });
     try { await system.focus(l.seat, l.address); } catch (error) { console.error('real-seat focus failed:', error.message); }
+    if (lease !== l) return { handle: l.handle, state: 'ended' };
+    lastScene = Date.now();
+    watch();
     void notify('Agent is driving your screen', `${l.owner} — ${l.stopHint} to stop it`);
     return activeResult(l);
   };
@@ -275,7 +291,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
     const capped = Math.min(Math.max(1, Math.round(minutes)), maxMinutes);
     lease = { handle: `real-${randomBytes(16).toString('hex')}`, ticket: randomBytes(32).toString('hex'), owner, seat, minutes: capped,
       address: target.address, pid: target.pid, class: target.class, title: target.title, state: 'pending', frame: null, cursor: null,
-      known: new Set(), allowed: new Set([target.address]), stopHint: stopHint(binds) };
+      known: new Set(), allowed: new Set([target.address]), stopHint: stopHint(binds), abort: new AbortController() };
     lease.consent = system.ui(seat, ['consent', '--owner', owner, '--window', `${target.class} — ${target.title}`.slice(0, 160), '--minutes', String(capped), '--timeout', String(CONSENT_LIMIT_MS / 1000), '--stop-hint', lease.stopHint]);
     const l = lease;
     const decision = Promise.race([l.consent.done, new Promise(resolve => setTimeout(() => resolve('timeout'), CONSENT_LIMIT_MS + 5000).unref?.())]);
@@ -307,6 +323,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const l = owned(handle);
         const s = await scene(l);
         guardPrivate(s);
+        guardFocus(l, s);
         const png = await system.capture(l.seat, s.rect, scale);
         l.frame = { id: `r-${randomBytes(3).toString('hex')}`, rect: s.rect };
         audit('observed', { scale });
@@ -318,9 +335,10 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const l = owned(handle);
         const s = await scene(l);
         guardPrivate(s);
+        guardFocus(l, s);
         const p = pointAt(l, s, frame_id, x, y);
         l.frame = null;
-        await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, 'click', button]);
+        await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, 'click', button], l.abort.signal);
         await settleCursor(l);
         l.lastInputAt = now();
         audit('clicked', { x, y, button });
@@ -331,9 +349,10 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const l = owned(handle);
         const s = await scene(l);
         guardPrivate(s);
+        guardFocus(l, s);
         const p = pointAt(l, s, frame_id, x, y);
         l.frame = null;
-        await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, ...(dy ? ['scroll', String(dy)] : []), ...(dx ? ['hscroll', String(dx)] : [])]);
+        await system.pointer(l.seat, l.ticket, ['--extent', p.extent, 'move', p.ax, p.ay, ...(dy ? ['scroll', String(dy)] : []), ...(dx ? ['hscroll', String(dx)] : [])], l.abort.signal);
         await settleCursor(l);
         l.lastInputAt = now();
         audit('scrolled', { x, y, dy, dx });
@@ -348,7 +367,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const conflict = typingConflict(s.binds, text);
         if (conflict) throw new RealSeatError(conflict);
         l.frame = null;
-        await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), '--delay', '1', '-T'], `${text}\0`);
+        await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), '--delay', '1', '-T'], `${text}\0`, l.abort.signal);
         l.lastInputAt = now();
         audit('typed', { chars: text.length });
       });
@@ -363,7 +382,7 @@ export function createRealSeat({ system, runtime, logFile, host, privateClasses 
         const conflict = bindConflict(s.binds, args[0]);
         if (conflict) throw new RealSeatError(conflict);
         l.frame = null;
-        await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), ...args]);
+        await system.keyboard(l.seat, l.ticket, [...await keyboardLayout(l), ...args], undefined, l.abort.signal);
         l.lastInputAt = now();
         audit('pressed', { combo });
       });
@@ -386,7 +405,7 @@ export function registerRealSeatTools(server, seat) {
   const guarded = (tool, fn) => async args => {
     try { return await fn(args); }
     catch (error) {
-      seat.refused(tool, error.message, args?.owner);
+      seat.refused(tool, tool === 'real_type' && !(error instanceof RealSeatError) ? 'the keyboard helper failed' : error.message, args?.owner);
       return { content: [{ type: 'text', text: error.message }], isError: true };
     }
   };

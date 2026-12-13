@@ -32,6 +32,9 @@ static inline int real_seat_ticket_matches(const char *root, const char *ticket,
         !real_seat_private(file, &st, S_IFREG) || st.st_size <= 0 || st.st_size >= (off_t)sizeof(contents)) return 0;
     int fd = open(file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return 0;
+    struct stat opened;
+    if (fstat(fd, &opened) || opened.st_dev != st.st_dev || opened.st_ino != st.st_ino ||
+        opened.st_uid != getuid() || (opened.st_mode & 0077) || !S_ISREG(opened.st_mode)) { close(fd); return 0; }
     ssize_t n = read(fd, contents, sizeof(contents) - 1);
     close(fd);
     if (n <= 0) return 0;
