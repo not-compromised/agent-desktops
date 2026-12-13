@@ -39,7 +39,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "virtual-keyboard-unstable-v1-client-protocol.h"
-#include "../common/agent-endpoint.h"
+#include "../common/endpoint.h"
 #include "../common/roundtrip.h"
 
 static struct wl_seat *seat;
@@ -182,6 +182,10 @@ static int mod_keys(unsigned held, xkb_keycode_t *codes) {
     return 1;
 }
 
+// A run that holds modifiers ends by releasing them on these signals too (SIGKILL cannot be caught).
+static volatile sig_atomic_t stop;
+static void on_signal(int sig) { stop = sig; }
+
 // Press the modifiers in `held` (bitmask over mods[]), tap `code`, release in reverse. With run = 0 it
 // only checks that every modifier has a key in the layout. Modifiers -m holds stay down throughout.
 static int chord(unsigned held, xkb_keycode_t code, int run) {
@@ -190,6 +194,7 @@ static int chord(unsigned held, xkb_keycode_t code, int run) {
     held &= ~kept;
     if (!mod_keys(held, mk)) return 0;
     if (!run) return 1;
+    if (stop) return 0;
     spend(mask);
     for (size_t m = 0; m < NMODS; m++) {
         if (!(held & (1u << m))) continue;
@@ -231,10 +236,6 @@ static void release_held(void) {
     kept = 0;
     sync_or_die();
 }
-
-// A run that holds modifiers ends by releasing them on these signals too (SIGKILL cannot be caught).
-static volatile sig_atomic_t stop;
-static void on_signal(int sig) { stop = sig; }
 
 // -p MS: "paused" on stdout, then a line or the end of stdin, MS at most. 0 when it timed out or a
 // signal came.
@@ -426,6 +427,7 @@ static int do_text(const char *s, int run) {
     const unsigned char *p = (const unsigned char *)s;
     uint32_t cp;
     while (*p) {
+        if (run && stop) return 0;
         if (!decode(&p, &cp)) { fprintf(stderr, "omabox-keyboard: bad UTF-8 in text\n"); return 0; }
         struct hit h;
         if (!find_keysym((xkb_keysym_t)text_keysym(cp), &h)) {
@@ -439,7 +441,7 @@ static int do_text(const char *s, int run) {
 
 // Connects to the compositor and puts a keyboard with this keymap on its seat (kbd); 0, said, if not.
 static int kbd_connect(void) {
-    display = agent_desktop_connect();
+    display = endpoint_connect();
     if (!display) { fprintf(stderr, "omabox-keyboard: cannot connect to Wayland display\n"); return 0; }
     struct wl_registry *reg = wl_display_get_registry(display);
     wl_registry_add_listener(reg, &registry_listener, NULL);
@@ -467,6 +469,7 @@ static int kbd_connect(void) {
 // leaves half a sequence typed); with run = 1 it sends them.
 static int tokens(int argc, char **argv, int i, int run) {
     for (; i < argc; i++) {
+        if (run && stop) return 0;
         if (!strcmp(argv[i], "-t")) {
             if (i + 1 >= argc) usage();
             if (!do_text(argv[++i], run)) return 0;
@@ -534,8 +537,8 @@ static char **stdin_texts(int *argc, char **argv, int first) {
 }
 
 int main(int argc, char **argv) {
-    if (!agent_desktop_endpoint()) {
-        fprintf(stderr, "%s: refusing non-agent Wayland endpoint\n", argv[0]);
+    if (!endpoint_allowed()) {
+        fprintf(stderr, "%s: " ENDPOINT_REFUSAL "\n", argv[0]);
         return 2;
     }
     unsetenv("WAYLAND_SOCKET");   // only the socket in WAYLAND_DISPLAY, never an inherited connection
@@ -559,7 +562,7 @@ int main(int argc, char **argv) {
         else secrets |= !strcmp(argv[a], "-T");
     }
     if (pauses && secrets) { fprintf(stderr, "omabox-keyboard: -p and -T both read stdin: not both\n"); return 2; }
-    if (holds) {
+    if (holds || ENDPOINT_TRAPS_SIGNALS) {
         struct sigaction sa = {0};
         sa.sa_handler = on_signal;   // no SA_RESTART: a pause's poll or a sleep ends early
         sigaction(SIGTERM, &sa, NULL);

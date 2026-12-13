@@ -266,13 +266,13 @@ def install(home, source, port, monitor, start, backend=None, adopt_legacy=None,
         packaged = (source / '.packaged').is_file()
         shutil.copytree(source / 'native', staged / 'native',
                         ignore=shutil.ignore_patterns('__pycache__') if packaged else
-                        shutil.ignore_patterns('bin', 'omabox-keyboard', 'omabox-pointer', 'omabox-still', 'omabox-held', '*-client-protocol.h', '*-protocol.c'))
+                        shutil.ignore_patterns('bin', 'omabox-keyboard', 'omabox-pointer', 'omabox-still', 'omabox-held', 'omabox-real-keyboard', 'omabox-real-pointer', '*-client-protocol.h', '*-protocol.c'))
         if backend == 'hyprland' and not packaged:
             (staged / 'scripts').mkdir()
             shutil.copy2(source / 'scripts/build-native.sh', staged / 'scripts/build-native.sh')
             run('bash', str(staged / 'scripts/build-native.sh'), cwd=staged)
         if backend == 'hyprland':
-            for helper in ('keyboard', 'pointer', 'still', 'held'):
+            for helper in ('keyboard', 'pointer', 'still', 'held', 'real-keyboard', 'real-pointer'):
                 binary = staged / f'native/bin/agent-desktop-{helper}'
                 if not binary.is_file() or binary.is_symlink() or not os.access(binary, os.X_OK):
                     raise RuntimeError(f'Missing native helper: {binary.name}')

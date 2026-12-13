@@ -21,6 +21,7 @@
 #define _GNU_SOURCE
 #include <linux/input-event-codes.h>
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +30,7 @@
 #include <wayland-client.h>
 
 #include "wlr-virtual-pointer-unstable-v1-client-protocol.h"
-#include "../common/agent-endpoint.h"
+#include "../common/endpoint.h"
 #include "../common/roundtrip.h"
 
 static struct wl_seat *seat;
@@ -100,6 +101,9 @@ static int source_code(const char *s) {
     return -1;
 }
 
+static volatile sig_atomic_t pointer_stopped;
+static void on_pointer_signal(int sig) { pointer_stopped = sig; }
+
 static struct wl_display *display;
 // A lost compositor (box gone, protocol error) is a failure, not "clicked" (finding 63).
 static void sync_or_die(void) {
@@ -149,6 +153,7 @@ static void scroll(struct zwlr_virtual_pointer_v1 *ptr, uint32_t axis, double d,
 static void commands(struct zwlr_virtual_pointer_v1 *ptr, int argc, char **argv, int i, uint32_t ew, uint32_t eh, int run) {
     int src = -1, *source = &src;   // `source`: for the scrolls after it
     for (; i < argc; i++) {
+        if (run && pointer_stopped) return;
         const char *cmd = argv[i];
         if (!strcmp(cmd, "move") && i + 2 < argc) {
             long x = num(argv[++i], 0, ew - 1), y = num(argv[++i], 0, eh - 1);
@@ -199,11 +204,18 @@ static void commands(struct zwlr_virtual_pointer_v1 *ptr, int argc, char **argv,
 int main(int argc, char **argv) {
     // Only ever the socket in WAYLAND_DISPLAY: libwayland would prefer an inherited WAYLAND_SOCKET,
     // which could be a connection to another compositor, the user's real one (finding 63).
-    if (!agent_desktop_endpoint()) {
-        fprintf(stderr, "%s: refusing non-agent Wayland endpoint\n", argv[0]);
+    if (!endpoint_allowed()) {
+        fprintf(stderr, "%s: " ENDPOINT_REFUSAL "\n", argv[0]);
         return 2;
     }
     unsetenv("WAYLAND_SOCKET");
+    if (ENDPOINT_TRAPS_SIGNALS) {
+        struct sigaction sa = {0};
+        sa.sa_handler = on_pointer_signal;
+        sigaction(SIGTERM, &sa, NULL);
+        sigaction(SIGINT, &sa, NULL);
+        sigaction(SIGHUP, &sa, NULL);
+    }
     uint32_t ew = 1920, eh = 1080;
     int i = 1;
     for (; i < argc; i++) {
@@ -219,7 +231,7 @@ int main(int argc, char **argv) {
     if (i >= argc) usage();
     commands(NULL, argc, argv, i, ew, eh, 0);
 
-    display = agent_desktop_connect();
+    display = endpoint_connect();
     if (!display) { fprintf(stderr, "omabox-pointer: cannot connect to $WAYLAND_DISPLAY\n"); return 1; }
     struct wl_registry *registry = wl_display_get_registry(display);
     wl_registry_add_listener(registry, &registry_listener, NULL);
@@ -242,5 +254,5 @@ int main(int argc, char **argv) {
     zwlr_virtual_pointer_v1_destroy(ptr);
     sync_or_die();
     wl_display_disconnect(display);
-    return 0;
+    return pointer_stopped ? 1 : 0;
 }

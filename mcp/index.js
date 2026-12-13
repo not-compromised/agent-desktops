@@ -16,6 +16,7 @@ import { Leases } from './lib/leases.js';
 import { createNest } from './lib/nest.js';
 import { createLifecycle } from './lib/lifecycle.js';
 import { buildServer } from './lib/server.js';
+import { createRealSeat, createRealSeatSystem, realSeatConfig } from './lib/real-seat.js';
 import { installViewer, loadViewerPeers } from './lib/viewer.js';
 
 const STATE = process.env.HYPR_DESKTOP_STATE || join(homedir(), '.local/share/hypr-desktop');
@@ -47,7 +48,11 @@ const lifecycle = createLifecycle({ leases, nest, notify, settings: preferences 
 const reaper = setInterval(() => lifecycle.reap().catch(e => console.error('desktop cleanup failed:', e.message)), 60000);
 reaper.unref();
 const host = hostname().split('.')[0];
-const handler = createMcpHandler(() => buildServer({ leases, nest, host, lifecycle }));
+const realSeatOptions = wayland ? realSeatConfig() : null;
+const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
+const realSeat = realSeatOptions && createRealSeat({ system: createRealSeatSystem({ runtime, signature: realSeatOptions.signature }), runtime,
+  logFile: join(STATE, 'real-seat.log'), host, privateClasses: realSeatOptions.privateClasses, notify });
+const handler = createMcpHandler(() => buildServer({ leases, nest, host, lifecycle, realSeat }));
 
 const auth = requireBearerAuth({
   verifier: {
@@ -76,6 +81,7 @@ const listener = app.listen(PORT, '127.0.0.1', () => console.error(`hypr-desktop
 viewer(listener);
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.once(sig, async () => {
+    realSeat?.close();
     const results = await Promise.allSettled([nest.closeInput?.(), viewer.close(), handler.close()]);
     listener.close();
     for (const result of results) if (result.status === 'rejected') console.error('Shutdown cleanup failed:', result.reason);
