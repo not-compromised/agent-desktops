@@ -15,6 +15,7 @@ import time
 import gi
 
 gi.require_version('Gtk', '4.0')
+gi.require_version('Gdk', '4.0')
 gi.require_version('Gtk4LayerShell', '1.0')
 from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
