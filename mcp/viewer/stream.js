@@ -1,4 +1,4 @@
-import RFB from '/novnc/core/rfb.js';
+import RFB from '/shared/desktop-rfb.js';
 import { api } from '/api.js';
 import { installViewport } from '/viewport.js';
 import { installAudio } from '/audio.js';
@@ -66,7 +66,7 @@ export function createTile(initial, { onControl, onFocus, onChat, fullscreenView
     + '<button class="control" type="button" disabled aria-pressed="false">Take control</button>'
     + '<button class="keyboard" type="button" aria-expanded="false" aria-controls="typing" hidden>Keyboard</button>'
     + '<button class="fullscreen" type="button" disabled aria-pressed="false">Full Screen</button>'
-    + '<details class="more"><summary aria-label="More">⋯</summary><div class="menu"><button class="chat" type="button">Chat</button><button class="focus-desktop" type="button">Focus desktop</button><button class="fit" type="button">Actual size</button><button class="reconnect" type="button">Reconnect</button></div></details>'
+    + '<details class="more"><summary aria-label="More">⋯</summary><div class="menu"><button class="chat" type="button">Chat</button><button class="focus-desktop" type="button">Focus desktop</button><button class="fit" type="button">Actual size</button><button class="paste-source" type="button" aria-pressed="false">Use desktop clipboard</button><button class="reconnect" type="button">Reconnect</button></div></details>'
     + '</span></div>';
   const q = sel => root.querySelector(sel);
   const screen = q('.screen'), note = q('.note'), controlNote = q('.controlling-note'), video = q('.player');
@@ -78,7 +78,7 @@ export function createTile(initial, { onControl, onFocus, onChat, fullscreenView
   const audio = installAudio(q('.sound'), q('.sound-error'), d);
   const activity = installActivity(screen, () => !!rfb && wantsControl && !rfb.viewOnly,
     signal => api(`/api/desktops/${encodeURIComponent(d.host)}/${d.desktop}/activity`, { generation: d.generation }, signal),
-    error => status(error.message));
+    error => { watch(); status(error.message); });
   const resetView = q('.reset-view'), focusDesktop = q('.focus-desktop');
   const viewport = installViewport(screen, key, mode => {
     fit.textContent = mode === 'fit' ? 'Actual size' : 'Fit to screen';
@@ -125,12 +125,14 @@ export function createTile(initial, { onControl, onFocus, onChat, fullscreenView
     playing = canvas.captureStream(15); video.srcObject = playing;
     void video.play().catch(() => {});
   }
+  let connectTimer;
   function stop(preserveControl = false) {
+    clearTimeout(connectTimer);
     activity.cancel();
     if (!preserveControl && wantsControl) { wantsControl = false; onControl(tile, false); }
     attempt++; connecting = false;
     stopPlayer();
-    const old = rfb; rfb = null; old?.disconnect();
+    const old = rfb; rfb = null; if (old) { old.viewOnly = true; old.disconnect(); }
     viewport.attach(null); holder?.remove(); holder = null;
     if (!preserveControl) fullscreenView.release(tile);
     fullscreen.disabled = true;
@@ -149,12 +151,31 @@ export function createTile(initial, { onControl, onFocus, onChat, fullscreenView
       holder = document.createElement('div'); holder.className = 'canvas'; screen.prepend(holder);
       const connection = new RFB(holder, url.href, { credentials: { password: info.password } });
       rfb = connection;
+      connectTimer = setTimeout(() => {
+        if (rfb === connection) { stop(); status('Connection timed out · retrying'); }
+      }, 15000);
+      connection.desktopClipboard = source.getAttribute('aria-pressed') === 'true';
+      connection.typePaste = info.backend === 'xvfb';
+      connection.readClipboard = async () => {
+        let timer;
+        status('');
+        try {
+          return await Promise.race([
+            navigator.clipboard.readText(),
+            new Promise((_, reject) => { timer = setTimeout(reject, 5000); })
+          ]);
+        } catch { throw new Error('Allow clipboard access in the browser or use Keyboard.'); }
+        finally { clearTimeout(timer); }
+      };
+      connection.pasteError = message => status('Paste cancelled · ' + message);
       applyView();
       viewport.attach(holder.querySelector('canvas'));
       connection.resizeSession = false; connection.viewOnly = !wantsControl; connection.background = '#0b0d0c';
       connection.qualityLevel = profile === 'preview' ? 2 : 8; connection.compressionLevel = profile === 'preview' ? 6 : 2;
       connection.addEventListener('connect', () => {
         if (rfb !== connection) return;
+        clearTimeout(connectTimer);
+        if (wantsControl) connection.focus?.();
         status(''); control.disabled = false; inputState();
         fullscreen.disabled = false;
         startPlayer();
@@ -164,7 +185,7 @@ export function createTile(initial, { onControl, onFocus, onChat, fullscreenView
         stop(); status('Disconnected · reconnecting');
       });
       connection.addEventListener('securityfailure', () => { if (rfb === connection) status('Stream refused'); });
-    } catch (error) { if (current === attempt) status(error.message); }
+    } catch (error) { if (current === attempt) { stop(); status(error.message); } }
     finally { if (current === attempt) connecting = false; }
   }
   function quality() {
@@ -173,7 +194,11 @@ export function createTile(initial, { onControl, onFocus, onChat, fullscreenView
   }
   control.onclick = () => {
     if (!rfb) return;
-    wantsControl = !wantsControl; rfb.viewOnly = !wantsControl;
+    if (wantsControl) return watch();
+    status('');
+    rfb.desktopClipboard = source.getAttribute('aria-pressed') === 'true';
+    wantsControl = true; rfb.viewOnly = false;
+    rfb.focus?.();
     inputState(); onControl(tile, wantsControl); quality();
   };
   controlNote.onclick = watch;
@@ -183,7 +208,16 @@ export function createTile(initial, { onControl, onFocus, onChat, fullscreenView
   };
   resetView.onclick = () => { viewport.setMode('fit'); applyView(); };
   focusDesktop.onclick = () => { more.open = false; onFocus(tile); };
-  reconnect.onclick = () => { more.open = false; stop(true); void connect(); };
+  const source = q('.paste-source');
+  source.onclick = () => {
+    more.open = false;
+    watch();
+    const desktop = source.getAttribute('aria-pressed') !== 'true';
+    source.setAttribute('aria-pressed', String(desktop));
+    source.textContent = desktop ? 'Use browser clipboard' : 'Use desktop clipboard';
+    status(desktop ? 'Desktop clipboard · Take control to paste' : 'Browser clipboard · Take control to paste');
+  };
+  reconnect.onclick = () => { more.open = false; stop(); void connect(); };
   fullscreen.onclick = async () => {
     if (!narrow.matches) return onFocus(tile);
     if (!rfb) return;

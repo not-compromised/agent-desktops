@@ -30,7 +30,7 @@ async function fixture() {
   const state = { hosts: [{ id: 'hub', online: true }, { id: 'desktop-a', online: true }, { id: 'desktop-b', online: true }], desktops: [], connects: [], activities: [], down: false };
   const app = express();
   app.use((req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP }); next(); });
-  app.get('/novnc/core/rfb.js', (_req, res) => res.type('application/javascript').send(FAKE_RFB));
+  app.get('/shared/desktop-rfb.js', (_req, res) => res.type('application/javascript').send(FAKE_RFB));
   app.get('/api/desktops', (_req, res) => state.down ? res.status(503).json({ error: 'down' }) : res.json({ hosts: state.hosts, desktops: state.desktops }));
   app.get('/api/desktops/:host/:n/connect', (req, res) => { state.connects.push(`${req.params.host}/${req.params.n}/${req.query.generation}`); res.json({ generation: req.query.generation, password: 'vnc' }); });
   app.post('/api/desktops/:host/:n/activity', express.json(), (req, res) => { state.activities.push({ host: req.params.host, desktop: Number(req.params.n), generation: req.body.generation }); res.json({ desktop: {} }); });

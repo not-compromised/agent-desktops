@@ -76,3 +76,23 @@ test('unchanged discovery retries an attention binding after a transient failure
     assert.ok(bindings >= 2);
   } finally { await browser.close(); await app.close(); }
 });
+
+test('a slow chat lookup cannot pin the viewer to an ended desktop on another host', async t => {
+  const app = await serve({ fleet: true, token: 'test', request: async () => Response.json({ hosts: [], desktops: [] }) });
+  const browser = await chromium.launch();
+  t.after(async () => { await browser.close(); await app.close(); });
+  const page = await browser.newPage();
+  let row = { host: 'remote', desktop: 1, generation: 'old', ready: false, agentId: 'agent',
+    title: 'First desktop', threadId: 'thread', agentStatus: 'Waiting for you' };
+  await page.route('**/api/desktops', route => route.fulfill({ json: { desktops: [row] } }));
+  const pending = new Promise(resolve => page.route('**/api/chats', route => resolve(route)));
+  await page.goto(app.url);
+  const chat = await pending;
+  await page.getByText('First desktop', { exact: true }).waitFor({ timeout: 3000 });
+  row = { host: 'local', desktop: 1, generation: 'new', ready: false, title: 'New desktop' };
+  await page.getByText('New desktop', { exact: true }).waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('.tile').count(), 1);
+  assert.equal(await page.locator('#inventory').textContent(), 'local · Desktop 1');
+  await chat.fulfill({ json: { id: 'obsolete' } });
+  assert.equal(await page.locator('.control').getAttribute('aria-pressed'), 'false');
+});

@@ -79,7 +79,7 @@ class NativeStreamTest(unittest.TestCase):
         try:
             until('!!document.querySelector(".control:not(:disabled)")')
             js('document.querySelector(".desktop-menu .settings").click()')
-            until('!document.querySelector("#settings-panel select").disabled')
+            until('!document.querySelector("#settings-panel select[name]").disabled')
             js("""(() => { const form = document.querySelector('#settings-panel form');
                 form.elements.idlePreset.value = 'custom'; form.elements.idlePreset.dispatchEvent(new Event('change'));
                 form.elements.idleCustom.value = '45'; form.elements.browserStartup.value = 'restore';
@@ -92,7 +92,7 @@ class NativeStreamTest(unittest.TestCase):
                 streamQuality='resource', notificationSeconds=7))
             # Restore stream defaults for the existing fullscreen/clipboard checks.
             js('document.querySelector(".desktop-menu .settings").click()')
-            until('!document.querySelector("#settings-panel select").disabled')
+            until('!document.querySelector("#settings-panel select[name]").disabled')
             js("""(() => { const form = document.querySelector('#settings-panel form');
                 form.elements.idlePreset.value = '30'; form.elements.idlePreset.dispatchEvent(new Event('change'));
                 form.elements.browserStartup.value = 'fresh'; form.elements.viewerStartup.value = 'open';

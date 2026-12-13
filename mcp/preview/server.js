@@ -50,7 +50,7 @@ export async function createPreview(dataDir) {
   app.get('/api/desktops/:host/:desktop/audio', previewAudio);
   app.post('/api/desktops/:host/:desktop/audio', express.json({ limit: '1kb' }), previewAudio);
   app.get('/sample-desktop.png', (_req, res) => sendAsset(res, path.resolve(dataDir, 'desktop.png')));
-  app.get('/novnc/core/rfb.js', (_req, res) => sendAsset(res, path.join(here, 'rfb.js')));
+  app.get('/shared/desktop-rfb.js', (_req, res) => sendAsset(res, path.join(here, 'rfb.js')));
   app.get('/', async (_req, res) => {
     const html = await readFile(path.join(viewer, 'index.html'), 'utf8');
     res.type('html').send(html.replace('<title>Agent desktops</title>', '<title>Desktop viewer preview</title>')

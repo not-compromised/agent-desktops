@@ -44,3 +44,30 @@ test('settings persist opening choice and remote connection privately, reset to 
     assert.equal((await large.json()).rejected, true);
   } finally { await runtime.close(); rmSync(home, { recursive: true, force: true }); }
 });
+
+test('an open viewer discovers a late local service and follows a changed address for the same desktop number', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'viewer-'));
+  const state = join(home, '.local/share/hypr-desktop');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(join(home, '.config/agent-desktops'), { recursive: true });
+  const tokenFile = join(home, 'fixture');
+  writeFileSync(tokenFile, 'fixture');
+  writeFileSync(join(home, '.config/agent-desktops/settings.json'), JSON.stringify({
+    autoOpen: true, fleet: { url: 'https://hub.example.com', tokenFile }
+  }));
+  let remote = [{ host: 'remote', desktop: 1, generation: 'first', ready: true }];
+  const app = await serve({ ...viewerConfig(home), request: async url => Response.json(
+    url.startsWith('https:') ? { hosts: [{ id: 'remote', online: true }], desktops: remote }
+      : { desktops: [{ desktop: 1, generation: new URL(url).port, held: true, ready: true }] }) });
+  const read = async () => (await (await fetch(app.url + 'api/desktops')).json()).desktops.map(d => d.generation);
+  try {
+    assert.deepEqual(await read(), ['first']);
+    remote = [];
+    writeFileSync(join(state, 'token'), 'fixture');
+    for (const port of ['17873', '17874']) {
+      writeFileSync(join(state, 'local-url'), 'http://127.0.0.1:' + port + '/mcp');
+      await new Promise(resolve => setTimeout(resolve, 550));
+      assert.deepEqual(await read(), [port]);
+    }
+  } finally { await app.close(); rmSync(home, { recursive: true, force: true }); }
+});

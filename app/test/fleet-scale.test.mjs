@@ -76,7 +76,7 @@ test('profile replacement waits for painted pixels, preserves control, and keeps
     app.resume();
     await page.waitForFunction(c => !c.isConnected, old);
     assert.equal(await page.locator('.screen canvas').count(), 1);
-    assert.equal(await page.getByRole('button', { name: 'Lock input', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.getByRole('button', { name: 'Release control', exact: true }).getAttribute('aria-pressed'), 'true');
     assert.ok(await page.locator('.screen canvas').evaluate(c => c.getBoundingClientRect().width <= c.closest('.screen').clientWidth));
   } finally { await browser.close(); await app.close(); }
 });
@@ -138,4 +138,24 @@ test('watch mode keeps the local pointer visible independently for each desktop'
     assert.equal(await cursor(0), 'default', 'reconnection starts with a visible watch cursor');
     assert.equal(await cursor(1), 'default');
   } finally { await browser.close(); await app.close(); }
+});
+
+test('manual reconnect and page restoration return to watch mode with one usable stream', async t => {
+  const app = await fixture(), browser = await chromium.launch();
+  t.after(async () => { await browser.close(); await app.close(); });
+  const page = await browser.newPage();
+  await page.goto(app.url);
+  await page.locator('.control:not(:disabled)').click();
+  await page.locator('.desktop-actions summary').click();
+  await page.getByRole('button', { name: 'Reconnect stream' }).click();
+  await page.locator('.control:not(:disabled)').waitFor();
+  assert.equal(await page.locator('.control').getAttribute('aria-pressed'), 'false');
+  await page.locator('.control').click();
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await page.locator('.control:not(:disabled)').waitFor();
+  assert.equal(await page.locator('.control').getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('.screen canvas').count(), 1);
 });

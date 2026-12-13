@@ -29,7 +29,7 @@ async function fixture() {
   const state = { hosts: [{ id: 'hub', online: true }, { id: 'desktop-a', online: true }, { id: 'desktop-b', online: true }], desktops: [], connects: [], chats: [], pages: [], dispatched: [], sent: [], failNext: false, rejectNext: false, failBefore: null, down: false, latest: 5000 };
   const app = express();
   app.use((req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP }); next(); });
-  app.get('/novnc/core/rfb.js', (_req, res) => res.type('application/javascript').send(FAKE_RFB));
+  app.get('/shared/desktop-rfb.js', (_req, res) => res.type('application/javascript').send(FAKE_RFB));
   app.get('/vendor/marked.js', (_req, res) => sendAsset(res, vendor('marked/lib/marked.esm.js')));
   app.get('/vendor/purify.js', (_req, res) => sendAsset(res, vendor('dompurify/dist/purify.es.mjs')));
   app.get('/api/desktops', (_req, res) => state.down ? res.status(503).json({ error: 'down' }) : res.json({ hosts: state.hosts, desktops: state.desktops }));

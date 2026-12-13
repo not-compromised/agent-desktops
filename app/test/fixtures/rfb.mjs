@@ -18,7 +18,7 @@ function providedText(payload) {
   return data.subarray(4, 4 + data.readUInt32BE(0)).toString('utf8').replace(/\0$/, '').replace(/\r\n/g, '\n');
 }
 
-export async function fixture(count = 1, { width = 1600, height = 1000, qemuKeys = false, clipboardProvide = true } = {}) {
+export async function fixture(count = 1, { width = 1600, height = 1000, qemuKeys = false, clipboardProvide = true, backend } = {}) {
   let holdFrames = false; const waitingFrames = [], connections = [];
   let settings = { idleMinutes: 30, browserStartup: 'fresh', viewerStartup: 'open', streamQuality: 'auto', notificationSeconds: 4 };
   const desks = Array.from({ length: count }, (_, i) => ({ desktop: i + 1, generation: 'pixels', held: true, ready: true,
@@ -34,7 +34,7 @@ export async function fixture(count = 1, { width = 1600, height = 1000, qemuKeys
       if (req.method === 'POST') settings = { ...settings, ...input };
       return res.end(JSON.stringify({ settings }));
     }
-    if (url.pathname.includes('/connect')) return res.end(JSON.stringify({ generation: 'pixels', password: '' }));
+    if (url.pathname.includes('/connect')) return res.end(JSON.stringify({ generation: 'pixels', password: '', backend }));
     const action = url.pathname.match(/\/(\d+)\/(activity|keep-open)$/);
     if (action) {
       const desktop = desks.find(d => d.desktop === Number(action[1]) && d.generation === input.generation);
@@ -49,7 +49,7 @@ export async function fixture(count = 1, { width = 1600, height = 1000, qemuKeys
   ws.on('connection', (socket, req) => {
     const connection = { socket, profile: new URL(req.url, 'http://fixture').searchParams.get('profile'), encodings: [], clipboard: [], pointers: [], input: [] }; connections.push(connection);
     let stage = 0, pending = Buffer.alloc(0);
-    socket.send('RFB 003.008\n');
+    socket.send(Buffer.from('RFB 003.008\n'));
     socket.on('message', data => {
       pending = Buffer.concat([pending, data]);
       while (pending.length) {
@@ -108,6 +108,6 @@ export async function fixture(count = 1, { width = 1600, height = 1000, qemuKeys
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
   const app = await serve({ desktopURL: `http://127.0.0.1:${upstream.address().port}`, host: 'fixture', token: 'test-only',
     catalog: { read: async () => [], close() {} } });
-  return { ...app, fixtureURL: `http://127.0.0.1:${upstream.address().port}`, connections, hold() { holdFrames = true; }, resume() { holdFrames = false; for (const send of waitingFrames.splice(0)) send(); }, disconnect() { for (const client of ws.clients) client.terminate(); },
+  return { ...app, upgrade: (...args) => upstream.emit("upgrade", ...args), fixtureURL: `http://127.0.0.1:${upstream.address().port}`, connections, hold() { holdFrames = true; }, resume() { holdFrames = false; for (const send of waitingFrames.splice(0)) send(); }, disconnect() { for (const client of ws.clients) client.terminate(); },
     lockLights(numLock) { const update = Buffer.concat([pseudoRect(-261), Buffer.from([numLock ? 2 : 0])]); for (const client of ws.clients) client.send(update); }, async close() { await app.close(); for (const client of ws.clients) client.terminate(); await new Promise(r => upstream.close(r)); } };
 }
