@@ -182,6 +182,10 @@ static int mod_keys(unsigned held, xkb_keycode_t *codes) {
     return 1;
 }
 
+// A run that holds modifiers ends by releasing them on these signals too (SIGKILL cannot be caught).
+static volatile sig_atomic_t stop;
+static void on_signal(int sig) { stop = sig; }
+
 // Press the modifiers in `held` (bitmask over mods[]), tap `code`, release in reverse. With run = 0 it
 // only checks that every modifier has a key in the layout. Modifiers -m holds stay down throughout.
 static int chord(unsigned held, xkb_keycode_t code, int run) {
@@ -190,6 +194,7 @@ static int chord(unsigned held, xkb_keycode_t code, int run) {
     held &= ~kept;
     if (!mod_keys(held, mk)) return 0;
     if (!run) return 1;
+    if (stop) return 0;
     spend(mask);
     for (size_t m = 0; m < NMODS; m++) {
         if (!(held & (1u << m))) continue;
@@ -232,9 +237,6 @@ static void release_held(void) {
     sync_or_die();
 }
 
-// A run that holds modifiers ends by releasing them on these signals too (SIGKILL cannot be caught).
-static volatile sig_atomic_t stop;
-static void on_signal(int sig) { stop = sig; }
 
 // -p MS: "paused" on stdout, then a line or the end of stdin, MS at most. 0 when it timed out or a
 // signal came.
@@ -468,6 +470,7 @@ static int kbd_connect(void) {
 // leaves half a sequence typed); with run = 1 it sends them.
 static int tokens(int argc, char **argv, int i, int run) {
     for (; i < argc; i++) {
+        if (run && stop) return 0;
         if (!strcmp(argv[i], "-t")) {
             if (i + 1 >= argc) usage();
             if (!do_text(argv[++i], run)) return 0;

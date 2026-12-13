@@ -80,6 +80,7 @@ function child(command, args, { env, input, timeout, signal }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new RealSeatError('The owner stopped the agent')); return; }
     const proc = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'], signal, killSignal: 'SIGTERM' });
+    signal?.addEventListener('abort', () => setTimeout(() => { if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); }, 1000).unref(), { once: true });
     const out = [], err = [];
     const timer = setTimeout(() => proc.kill('SIGTERM'), timeout);
     proc.stdout.on('data', d => out.push(d));
