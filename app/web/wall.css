@@ -106,3 +106,14 @@ dialog p { line-height: 1.5; }
 #settings-panel summary { padding: 10px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); cursor: pointer; }
 #settings-panel [role=alert] { color: var(--red); overflow-wrap: anywhere; }
 #settings-panel [type=submit] { margin-top: 8px; background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+.wallbar { border-bottom: 1px solid var(--edge); background: var(--field); }
+#inventory { margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 6px; }
+.wallbar button { flex: none; color: var(--fg); }
+.wallbar button:hover { background: var(--hover); }
+.always-controls .controls, .controlling .controls { opacity: 1; }
+@container (min-width: 380px) {
+  .control::after { content: attr(data-label); margin-left: 4px; }
+  .control { font-weight: 600; }
+}
+#paste-source, #control-display { width: 100%; }

@@ -57,7 +57,14 @@ const group = new URLSearchParams(location.search).get('agent');
 const overview = document.getElementById('overview');
 overview.hidden = !group; overview.onclick = () => native({ type: 'overview' });
 const pager = document.getElementById('pager'), wallbar = document.querySelector('.wallbar');
-wallbar.hidden = !group;
+wallbar.hidden = false;
+const inventory = document.getElementById('inventory');
+const refreshButton = document.getElementById('refresh');
+refreshButton.onclick = () => { refreshButton.disabled = true; refreshButton.textContent = 'Checking…'; void refresh(true); };
+const pasteSource = document.getElementById('paste-source');
+pasteSource.onchange = () => { for (const tile of active.values()) tile.watch(); };
+const display = document.getElementById('control-display');
+display.onchange = () => tiles.classList.toggle('always-controls', display.value === 'always');
 pager.onclick = () => { page++; void refresh(true); };
 const hostOf = d => d.host || 'local';
 const slot = d => `${encodeURIComponent(hostOf(d))}/${d.desktop}`;
@@ -101,9 +108,13 @@ function layout() {
 }
 function tile(d) {
   const root = document.createElement('article'); root.className = 'tile';
-  root.innerHTML = '<div class="screen"></div><div class="tile-footer"><span class="mark" aria-hidden="true"></span><div class="identity"><img alt=""><span></span><small class="host"></small></div><div class="meta"><span class="agent-status" role="status"></span><span class="timer-short"></span></div><span class="sound-error popover" role="status" hidden></span><div class="controls"><button class="sound" disabled>Sound</button><button class="control" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path class="take" d="M5 3l13 7-6 1.5L9 18z"/><g class="padlock"><rect x="5" y="11" width="14" height="9"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></g></svg></button><button class="chat">Chat</button><button class="size"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="grow" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="shrink" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button><details class="desktop-actions"><summary role="button" aria-label="More desktop actions" title="More desktop actions"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r=".6"/><circle cx="12" cy="12" r=".6"/><circle cx="19" cy="12" r=".6"/></svg></summary><div class="desktop-menu popover"><span class="desktop-timer"></span><span class="hold-expiry" hidden></span><button class="extend">Extend</button><form class="keep-open"><label>Keep this desktop open<select name="minutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option><option value="120">2 hours</option><option value="custom">Custom</option></select></label><label class="hold-custom" hidden>Custom hold minutes<input name="custom" type="number" min="1" max="1440" step="1"></label><button type="submit">Keep open</button></form><button class="clear-hold" hidden>Clear keep-open override</button><button class="settings">Settings</button><button class="close-desktops" disabled>Close all agent desktops</button></div></details></div></div>';
+  root.innerHTML = '<div class="screen"></div><div class="tile-footer"><span class="mark" aria-hidden="true"></span><div class="identity"><img alt=""><span></span><small class="host"></small></div><div class="meta"><span class="agent-status" role="status"></span><span class="timer-short"></span></div><span class="sound-error popover" role="status" hidden></span><div class="controls"><button class="sound" disabled>Sound</button><button class="control" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path class="take" d="M5 3l13 7-6 1.5L9 18z"/><g class="padlock"><rect x="5" y="11" width="14" height="9"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></g></svg></button><button class="chat">Chat</button><button class="size"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="grow" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="shrink" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button><details class="desktop-actions"><summary role="button" aria-label="More desktop actions" title="More desktop actions"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r=".6"/><circle cx="12" cy="12" r=".6"/><circle cx="19" cy="12" r=".6"/></svg></summary><div class="desktop-menu popover"><button class="reconnect">Reconnect stream</button><span class="desktop-timer"></span><span class="hold-expiry" hidden></span><button class="extend">Extend</button><form class="keep-open"><label>Keep this desktop open<select name="minutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option><option value="120">2 hours</option><option value="custom">Custom</option></select></label><label class="hold-custom" hidden>Custom hold minutes<input name="custom" type="number" min="1" max="1440" step="1"></label><button type="submit">Keep open</button></form><button class="clear-hold" hidden>Clear keep-open override</button><button class="settings">Settings</button><button class="close-desktops" disabled>Close all agent desktops</button></div></details></div></div>';
   root.querySelector('.close-desktops').onclick = () => { root.querySelector('.desktop-actions').open = false; confirmCleanup(); };
   root.querySelector('.settings').onclick = () => { root.querySelector('.desktop-actions').open = false; void settingsUI.open(); };
+  root.querySelector('.reconnect').onclick = () => {
+    root.querySelector('.desktop-actions').open = false;
+    stop(); void connect(); void refresh(true);
+  };
   const screen = root.querySelector('.screen'), identity = root.querySelector('.identity span'), icon = root.querySelector('img');
   const note = document.createElement('span'); note.className = 'stream-status'; screen.append(note);
   let rfb, current, pending, attempt = 0, connecting = false, disposed = false, profile = 'preview', wantsControl = false, revision, aspect;
@@ -156,9 +167,6 @@ function tile(d) {
       try {
         const text = await clipboardText(request.signal);
         return request.signal.aborted || rfb !== client || !wantsControl ? undefined : text;
-      } catch (error) {
-        if (!request.signal.aborted) notify(error.message);
-        return undefined;
       } finally {
         if (clipboardRequest === request) clipboardRequest = null;
       }
@@ -171,7 +179,9 @@ function tile(d) {
     if (!wantsControl) { clipboardRequest?.abort(); clipboardRequest = null; }
     root.classList.toggle('controlling', wantsControl); controlNote.hidden = !wantsControl;
     controlHover.update();
-    setLabel(control, wantsControl ? 'Lock input' : 'Take control');
+    const label = wantsControl ? 'Release control' : 'Take control';
+    setLabel(control, label);
+    control.dataset.label = label;
     control.setAttribute('aria-pressed', String(wantsControl));
   }
   function watch() {
@@ -208,11 +218,13 @@ function tile(d) {
       client.scaleViewport = true; client.resizeSession = false; client.viewOnly = true;
       client.lossless = nextProfile === 'full'; client.qualityLevel = nextProfile === 'preview' ? 2 : 8;
       client.compressionLevel = nextProfile === 'preview' ? 6 : 2; client.background = '#090b0d';
+      client.typePaste = info.backend === 'xvfb';
       if (nativeClipboard) client.readClipboard = hostClipboard(client);
+      client.pasteError = message => notify('Paste cancelled · ' + message);
       const failed = () => {
         if (next.closed) return;
         if (pending === next) { pending = null; connecting = false; }
-        if (current === next) { current = null; rfb = null; wantsControl = false; control.disabled = true; inputState(); }
+        if (current === next) { inputActivity.cancel(); current = null; rfb = null; wantsControl = false; control.disabled = true; inputState(); }
         retire(next);
         if (!current) { note.hidden = false; note.textContent = 'Reconnecting'; }
       };
@@ -224,7 +236,9 @@ function tile(d) {
         clipboardRequest?.abort(); clipboardRequest = null;
         const old = current; if (old) old.rfb.viewOnly = true;
         current = next; pending = null; rfb = client;
+        client.desktopClipboard = pasteSource.value === 'desktop';
         client.viewOnly = !wantsControl;
+        if (wantsControl && old?.canvas.contains(document.activeElement)) client.focus?.();
         canvas.style.opacity = ''; canvas.style.pointerEvents = '';
         retire(old); note.hidden = true; control.disabled = false; inputState();
         const pixels = canvas.querySelector('canvas');
@@ -238,7 +252,10 @@ function tile(d) {
   }
   control.onclick = () => {
     if (!rfb) return;
-    wantsControl = rfb.viewOnly; rfb.viewOnly = !wantsControl;
+    if (wantsControl) return watch();
+    rfb.desktopClipboard = pasteSource.value === 'desktop';
+    wantsControl = true; rfb.viewOnly = false;
+    rfb.focus?.();
     inputState();
     quality();
   };
@@ -253,7 +270,7 @@ function tile(d) {
     const nextRevision = JSON.stringify(d);
     if (nextRevision === revision) { void connect(); return; }
     revision = nextRevision;
-    identity.textContent = d.title || d.owner; identity.title = `${d.title || d.owner} · ${hostOf(d)} desktop ${d.desktop}`;
+    identity.textContent = d.title || d.owner || 'Desktop ' + d.desktop; identity.title = `${d.title || d.owner} · ${hostOf(d)} desktop ${d.desktop}`;
     const badge = root.querySelector('.agent-status');
     const chat = root.querySelector('.chat');
     chat.disabled = !d.threadId;
@@ -285,15 +302,27 @@ function tile(d) {
   tiles.append(root); profile = screen.clientWidth >= 900 ? 'full' : 'preview'; inputState(); update(d);
   return { root, update, stop, quality, watch, retry: connect, controlling: () => wantsControl, aspect: () => aspect, dispose() { clearInterval(countdownTimer); inputActivity.dispose(); controlHover.dispose(); audio.dispose(); disposed = true; resize.disconnect(); stop(); root.remove(); } };
 }
-async function reconcileAttention(data) {
+// A slow conversation lookup must never delay discovery or stream recovery.
+const binding = new Set();
+function reconcileAttention(data) {
   if (group || !data) return;
   const waiting = new Map(data.desktops.filter(d => d.agentId && d.agentStatus === 'Waiting for you')
     .map(d => [d.agentId, { agentId: d.agentId, title: d.title || d.owner || 'Agent' }]));
   for (const id of attention.keys()) if (!waiting.has(id)) attention.delete(id);
-  for (const [id] of waiting) if (!attention.has(id)) {
+  for (const [id] of waiting) {
+    if (attention.has(id) || binding.has(id)) continue;
     const d = data.desktops.find(row => row.agentId === id && row.threadId);
-    if (d) try { attention.set(id, await api('api/chats', { host: d.host, desktop: d.desktop, generation: d.generation })); } catch { /* Retry verified binding next refresh. */ }
+    if (!d) continue;
+    binding.add(id);
+    api('api/chats', { host: d.host, desktop: d.desktop, generation: d.generation }).then(chat => {
+      if (!lastSnapshot?.desktops.some(row => key(row) === key(d) && row.agentId === id && row.agentStatus === 'Waiting for you')) return;
+      attention.set(id, chat);
+      publishAttention();
+    }).catch(() => { /* Retry verified binding next refresh. */ }).finally(() => binding.delete(id));
   }
+  publishAttention();
+}
+function publishAttention() {
   const chats = [...attention.values()], revision = JSON.stringify(chats);
   if (revision !== lastAttention) { lastAttention = revision; native({ type: 'attention', chats }); }
 }
@@ -303,25 +332,29 @@ async function refresh(force = false) {
   refreshing = true;
   let failed = false;
   try {
-    const fresh = await api('api/desktops', undefined, !refreshFailed);
     const render = refreshRequested; refreshRequested = false;
+    const fresh = await api('api/desktops', undefined, !refreshFailed);
     if (!fresh && !render) {
-      await reconcileAttention(lastSnapshot);
+      reconcileAttention(lastSnapshot);
       for (const tile of active.values()) tile.retry();
       return;
     }
     const data = fresh || lastSnapshot;
+    if (focused && data.desktops.some(d => key(d) === focused) && lastSnapshot && data.desktops.some(d => (!group || group === d.agentId) && !lastSnapshot.desktops.some(old => key(old) === key(d)))) {
+      notify('New desktop available · Choose Tile to see all');
+    }
     lastSnapshot = data;
     closeHost = data.closeHost; applySettings(data.settings);
     document.getElementById('settings-computer').textContent = closeHost ? `Applies to ${closeHost} only.` : 'Local settings are unavailable on this computer.';
     notices.set(data.warning);
-    await reconcileAttention(data);
+    reconcileAttention(data);
     const all = data.desktops.filter(d => !group || d.agentId === group);
-    empty.hidden = all.length > 0 || Boolean(data.warning);
-    empty.querySelector('p').textContent = group ? 'No active desktops for this agent' : 'No active desktops';
+    empty.hidden = all.length > 0;
+    empty.querySelector('p').textContent = data.warning ? 'Checking for desktops…' : group ? 'No active desktops for this agent' : 'No active desktops';
     const pages = Math.ceil(all.length / 8); page = pages ? page % pages : 0;
     pager.hidden = pages <= 1; pager.textContent = `Page ${page + 1} of ${pages} · Next`;
-    wallbar.hidden = !group && pager.hidden;
+    inventory.textContent = all.length === 1 ? hostOf(all[0]) + ' · Desktop ' + all[0].desktop : all.length + ' desktops';
+
     const shown = all.slice(page * 8, (page + 1) * 8);
     const ids = new Set(shown.map(key));
     for (const [id, item] of active) if (!ids.has(id)) {
@@ -339,9 +372,18 @@ async function refresh(force = false) {
     updateCleanupButtons();
     layout();
     refreshFailed = false;
-  } catch (error) { failed = refreshFailed = true; empty.hidden = true; notices.set(error.message); }
+  } catch (error) {
+    failed = refreshFailed = true;
+    inventory.textContent = 'Discovery offline · retrying';
+    empty.hidden = true; notices.set(error.message);
+    for (const tile of active.values()) tile.watch();
+  }
   // After a failure the pending request waits for the next poll; retrying here spins the page.
-  finally { refreshing = false; if (refreshRequested && !failed && !document.hidden) void refresh(); }
+  finally {
+    if (refreshButton.disabled) { refreshButton.disabled = false; refreshButton.textContent = 'Refresh'; }
+    refreshing = false;
+    if (refreshRequested && !failed && !document.hidden) void refresh();
+  }
 }
 let escapeConsumed = false;
 window.addEventListener('pointerdown', () => document.documentElement.classList.remove('keyboard-navigation'), true);
@@ -358,5 +400,8 @@ window.addEventListener('keyup', event => {
 new ResizeObserver(layout).observe(tiles, { box: 'border-box' });
 new MutationObserver(layout).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 document.addEventListener('visibilitychange', () => { if (document.hidden) for (const item of active.values()) item.stop(); else void refresh(true); });
-window.addEventListener('pagehide', () => { for (const item of active.values()) item.dispose(); });
+window.addEventListener('pagehide', () => { for (const item of active.values()) item.stop(); });
+window.addEventListener('pageshow', event => { if (event.persisted) void refresh(true); });
+window.addEventListener('online', () => void refresh(true));
+window.addEventListener('focus', () => void refresh(true));
 void refresh(); setInterval(refresh, 2000);

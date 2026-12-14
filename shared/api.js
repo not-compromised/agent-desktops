@@ -9,6 +9,6 @@ export async function api(path, body, conditional = false, timeout = body ? 3000
   let value;
   try { value = await response.json(); } catch { value = {}; }
   if (!response.ok) throw Object.assign(new Error(value.error || 'Desktop service unreachable.'), { rejected: value.rejected === true, status: response.status });
-  if (conditional && response.headers.has('etag')) { etags.set(path, response.headers.get('etag')); if (etags.size > 32) etags.delete(etags.keys().next().value); }
+  if (!body && (conditional || etags.has(path)) && response.headers.has('etag')) { etags.set(path, response.headers.get('etag')); if (etags.size > 32) etags.delete(etags.keys().next().value); }
   return value;
 }

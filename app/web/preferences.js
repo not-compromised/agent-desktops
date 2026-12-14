@@ -14,9 +14,9 @@ export function installSettings(onChange) {
   }
   async function open() {
     error.textContent = ''; panel.hidden = false;
-    for (const field of form.querySelectorAll('select,input,[type=submit]')) field.disabled = true;
+    for (const field of form.querySelectorAll('select[name],input,[type=submit]')) field.disabled = true;
     try { populate((await api('api/preferences')).settings);
-      for (const field of form.querySelectorAll('select,input,[type=submit]')) field.disabled = false;
+      for (const field of form.querySelectorAll('select[name],input,[type=submit]')) field.disabled = false;
       idle.focus(); }
     catch (reason) { error.textContent = reason.message; }
   }

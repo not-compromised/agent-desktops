@@ -60,9 +60,9 @@ test('a paste key sends the host clipboard to the desktop first, even when the k
     mark = desk.mark();
     await page.keyboard.press('Control+v');
     await desk.reply('Hello from the host ✓\nsecond line');
-    await desk.settle(mark + 4);
-    assert.deepEqual(desk.since(mark), ['Control_L down', 'v down', 'v up', 'Control_L up'],
-      'an unchanged host clipboard leaves whatever was copied inside the desktop');
+    await desk.settle(mark + 5);
+    assert.deepEqual(desk.since(mark), ['Control_L down', 'clipboard Hello from the host ✓\nsecond line', 'v down', 'v up', 'Control_L up'],
+      'repeated paste restores the requested text');
 
     mark = desk.mark();
     await page.keyboard.press('Shift+Insert');
@@ -73,8 +73,8 @@ test('a paste key sends the host clipboard to the desktop first, even when the k
     mark = desk.mark();
     await page.keyboard.press('Control+v');
     await desk.reply(null);
-    await desk.settle(mark + 4);
-    assert.deepEqual(desk.since(mark), ['Control_L down', 'v down', 'v up', 'Control_L up'], 'a host image leaves the desktop clipboard alone');
+    await desk.settle(mark + 2);
+    assert.deepEqual(desk.since(mark), ['Control_L down', 'Control_L up'], 'a host image cannot paste stale text');
     mark = desk.mark();
     await page.keyboard.press('Control+v');
     await desk.reply('Shift+Insert text');
@@ -169,9 +169,9 @@ test('on WayVNC, the desktop Num Lock follows the numpad and other keys leave it
     await page.keyboard.down('Shift');
     await desk.numpad('End', 'Numpad1', 35, 8);
     await page.keyboard.up('Shift');
-    await desk.reply(null);
-    await desk.settle(mark + 8);
-    assert.deepEqual(desk.since(mark), ['Control_L down', 'v down', 'v up', 'Control_L up', 'Shift_L down', 'KP_End down', 'KP_End up', 'Shift_L up'],
+    await desk.reply('sample');
+    await desk.settle(mark + 9);
+    assert.deepEqual(desk.since(mark), ['Control_L down', 'clipboard sample', 'v down', 'v up', 'Control_L up', 'Shift_L down', 'KP_End down', 'KP_End up', 'Shift_L up'],
       'Shift held behind a pending paste still says nothing about Num Lock');
 
     mark = desk.mark();
@@ -204,5 +204,40 @@ test('a desktop that cannot take clipboard text unannounced still receives it be
     await desk.reply('plain cut text');
     await desk.settle(mark + 5);
     assert.deepEqual(desk.since(mark), ['Control_L down', 'clipboard plain cut text', 'v down', 'v up', 'Control_L up']);
+  } finally { await desk.browser.close(); await desk.app.close(); }
+});
+
+test('Xvfb types one line without modifiers and rejects control characters before sending any text', async () => {
+  const desk = await controlledDesktop({ backend: 'xvfb', clipboardProvide: false });
+  try {
+    await desk.page.keyboard.press('Control+Shift+v');
+    await desk.reply('Ab3!');
+    await desk.settle(12);
+    assert.deepEqual(desk.since(0), ['Control_L down', 'Shift_L down', 'Control_L up', 'Shift_L up',
+      '41 down', '41 up', '62 down', '62 up', '33 down', '33 up', '21 down', '21 up']);
+    const mark = desk.mark();
+    await desk.page.keyboard.press('Control+v');
+    await desk.reply('first\nsecond');
+    await desk.settle(mark + 2);
+    assert.deepEqual(desk.since(mark), ['Control_L down', 'Control_L up']);
+    assert.match(await desk.page.locator('#status').innerText(), /one line/);
+  } finally { await desk.browser.close(); await desk.app.close(); }
+});
+
+test('choosing desktop paste releases input and skips future host reads in this window', async () => {
+  const desk = await controlledDesktop();
+  try {
+    const { page } = desk;
+    await page.locator('#settings-open').click();
+    await page.locator('#paste-source').selectOption('desktop');
+    await page.locator('#control-display').selectOption('always');
+    await page.locator('#settings-close').click();
+    assert.equal(await page.locator('.control').getAttribute('aria-pressed'), 'false');
+    await page.locator('.control').click();
+    const mark = desk.mark();
+    await page.keyboard.press('Control+v');
+    await desk.settle(mark + 4);
+    assert.equal(await desk.requests(), 0);
+    assert.deepEqual(desk.since(mark), ['Control_L down', 'v down', 'v up', 'Control_L up']);
   } finally { await desk.browser.close(); await desk.app.close(); }
 });

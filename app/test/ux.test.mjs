@@ -93,7 +93,7 @@ test('native settings expose local status, auto-open and remote token-file confi
     await f.page.goto(f.url); await f.page.locator('.tile').waitFor();
     await f.page.locator('.tile').hover();
     await f.page.getByRole('button', { name: 'More desktop actions' }).click();
-    await f.page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await f.page.locator('.desktop-menu .settings').click();
     await f.page.getByRole('button', { name: 'Remote connection and automatic opening' }).click();
     await f.page.getByText('This machine · http://127.0.0.1:7873', { exact: true }).waitFor();
     await f.page.getByLabel('Open automatically when a new batch starts').uncheck();

@@ -23,7 +23,7 @@ const desktopKey = ({ host, desktop, generation }) => `${host}/${desktop}/${gene
 
 export async function serve({ catalog, t3 = new T3(),
   desktopURL = 'http://127.0.0.1:7873', token = readFileSync(homedir() + '/.local/share/hypr-desktop/token', 'utf8').trim(),
-  host = hostname(), request = fetch, fleet = false, localDesktop, configHome = homedir() } = {}) {
+  host = hostname(), request = fetch, fleet = false, localDesktop, discoverLocal, localOnly = false, configHome = homedir() } = {}) {
   catalog ||= fleet ? { close() {} } : startCatalog();
   const app = express(), router = express.Router(), server = createServer(app);
   const secret = randomBytes(32).toString('hex'), base = `/${secret}/`;
@@ -42,7 +42,12 @@ export async function serve({ catalog, t3 = new T3(),
   async function refresh() {
     if (fleet && current && Date.now() - refreshedAt < 500) return current;
     if (fleet) {
-      refreshing ||= Promise.allSettled([
+      if (refreshing) return refreshing;
+      if (discoverLocal) {
+        localDesktop = discoverLocal();
+        if (localOnly && localDesktop) ({ url: desktopURL, token } = localDesktop);
+      }
+      refreshing = Promise.allSettled([
         desktop('/agents/fleet', undefined, undefined, 2000).then(data => {
           if (!Array.isArray(data?.hosts) || !Array.isArray(data?.desktops) || data.hosts.some(h => !h || typeof h.id !== 'string') || data.desktops.some(d => !d || typeof d.host !== 'string')) throw new Error('Invalid fleet snapshot');
           return data;
@@ -58,6 +63,7 @@ export async function serve({ catalog, t3 = new T3(),
         if (remoteOK) fleetHosts = remote.value.hosts;
         const data = remoteOK ? { hosts: [...remote.value.hosts], desktops: [...remote.value.desktops] }
           : { hosts: fleetHosts.map(h => ({ ...h, online: false })), desktops: [] };
+        cleanupDesktops = [];
         if (localOK) {
           settings = local.value.settings || settings;
           cleanupDesktops = local.value.desktops.map(({ desktop, generation }) => ({ host: localDesktop.host, desktop, generation }));
@@ -77,7 +83,7 @@ export async function serve({ catalog, t3 = new T3(),
           else known.delete(id);
         }
         for (const [id, d] of incoming) if (!known.has(id)) known.set(id, d);
-        current = [...known.values()]; metadataWarning = [!remoteOK ? 'Fleet discovery unavailable; local desktops remain available' : '', ...data.hosts.filter(h => !h.online).map(h => `${h.id} offline`)].filter(Boolean).join(' · ');
+        current = [...known.values()]; metadataWarning = [localDesktop && !localOK ? 'Local discovery unavailable · retrying' : '', !remoteOK ? 'Fleet discovery unavailable; local desktops remain available' : '', ...data.hosts.filter(h => !h.online).map(h => `${h.id} offline`)].filter(Boolean).join(' · ');
         refreshedAt = Date.now(); return current;
       }).finally(() => { refreshing = null; });
       return refreshing;
@@ -253,15 +259,16 @@ export function viewerConfig(home = homedir()) {
   const local = endpoint.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(endpoint.hostname);
   if ((!local && endpoint.protocol !== 'https:') || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error('Viewer requires local loopback HTTP or HTTPS without URL credentials.');
   if (typeof config.tokenFile !== 'string' || !isAbsolute(config.tokenFile)) throw new Error('Viewer tokenFile must be an absolute path.');
-  let localDesktop;
-  try {
-    const localURL = readFileSync(state + '/local-url', 'utf8').trim().replace(/\/mcp$/, '');
-    const endpoint = new URL(localURL);
-    if (endpoint.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(endpoint.hostname) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
-      throw new Error('Local desktop endpoint must use loopback HTTP.');
-    localDesktop = { host: hostname().split('.')[0], url: localURL, token: readFileSync(state + '/token', 'utf8').trim() };
-  } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  return { fleet: true, localDesktop, desktopURL: config.url.replace(/\/$/, ''), token: readFileSync(config.tokenFile, 'utf8').trim() };
+  const discoverLocal = () => {
+    try {
+      const url = readFileSync(state + '/local-url', 'utf8').trim().replace(/\/mcp$/, '');
+      const endpoint = new URL(url);
+      if (endpoint.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(endpoint.hostname) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
+        throw new Error('Local desktop endpoint must use loopback HTTP.');
+      return { host: hostname().split('.')[0], url, token: readFileSync(state + '/token', 'utf8').trim() };
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  };
+  return { fleet: true, localDesktop: discoverLocal(), discoverLocal, localOnly: !settings.fleet.url, desktopURL: config.url.replace(/\/$/, ''), token: readFileSync(config.tokenFile, 'utf8').trim() };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

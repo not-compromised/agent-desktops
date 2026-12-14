@@ -2,7 +2,7 @@
 
 Agent Desktops is an app for watching and controlling agents' background Hyprland desktops while you keep using your computer. It includes the desktop runtime, a native GTK viewer, MCP tools, and an agent skill. Optional connections add viewing across machines, a private web dashboard, and chat with verified T3 conversations.
 
-The native viewer fits up to eight live screens per page. Enlarge a desktop, choose **Take control** for mouse and keyboard input, and press **Escape** to return to watching. While you control a desktop, Ctrl+V, Ctrl+Shift+V and Shift+Insert paste your clipboard into it, and the numpad follows your Num Lock. Agents remain active while you control a desktop. Closing the viewer disconnects its streams and leaves agent work running.
+The native viewer fits up to eight live screens per page. Enlarge a desktop, choose **Take control** for mouse and keyboard input, and use **Release control** or **Escape** to return to watching. Use **Refresh** to check for desktops immediately. **Reconnect stream** in the tile menu restarts just that picture in watch mode. While you control a desktop, Ctrl+V, Ctrl+Shift+V and Shift+Insert paste your clipboard into it, and the numpad follows your Num Lock. Agents remain active while you control a desktop. Closing the viewer disconnects its streams and leaves agent work running.
 
 ![Native viewer and conversation window](docs/screenshots/native-chat.png)
 
@@ -29,6 +29,8 @@ Restart your agent CLI to discover the installed skill. Ask it to use an agent d
 ```sh
 agent-desktop tool status '{}'
 ```
+
+Paste shortcuts read text only while you control a desktop. The browser may ask for clipboard permission. Choose the desktop’s own clipboard in native Settings or the browser tile menu to paste something copied inside the session. Changing source releases control. The native paste and control visibility choices apply immediately to the current window. Xvfb types up to 4,096 printable characters on one line. Tabs and line breaks cancel the whole paste to avoid moving focus or submitting a form.
 
 Local desktops need neither T3 nor remote networking. Requirements are Hyprland 0.55 or later with Lua configuration, systemd user services, Node.js 20+, Python 3.11+, GTK 3, PyGObject, WebKitGTK 4.1, WayVNC, jq, grim, Wayland, xkbcommon, Xwayland, D-Bus and AT-SPI 2. Source setup also needs npm, a C compiler, make, pkg-config, wayland-scanner and the Wayland/xkbcommon development files. It compiles the native helpers before changing services. Packages must include the compiled helpers. Real-screen control also needs GTK 4 and gtk4-layer-shell. Optional `--monitor DP-1`, `--port 7873`, and first-install `--no-start` flags are available through `agent-desktops setup --help`.
 

@@ -34,7 +34,7 @@ test('preview exposes display metadata and refuses live transports', async t => 
   assert.equal((await (await fetch(base + '/api/desktops/fixture/2/audio?generation=preview-1')).json()).muted, true);
   assert.equal((await fetch(base + '/view/fixture/1')).status, 404);
   assert.match(await (await fetch(base)).text(), /Preview · inert desktop/);
-  assert.match(await (await fetch(base + '/novnc/core/rfb.js')).text(), /sendKey\(\) \{\}/);
+  assert.match(await (await fetch(base + '/shared/desktop-rfb.js')).text(), /sendKey\(\) \{\}/);
   for (const resource of ['/shared/chat.js', '/shared/api.js', '/vendor/marked.js', '/vendor/purify.js'])
     assert.equal((await fetch(base + resource)).status, 200, resource);
 });

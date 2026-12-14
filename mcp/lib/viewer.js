@@ -49,7 +49,7 @@ export function installViewer(app, { host = 'hub', leases, nest, lifecycle, sett
     if (!lease) throw Object.assign(new Error('This desktop has ended. Choose a running desktop.'), { status: 404 });
     if (!(await nest.ready(n))) throw Object.assign(new Error('This desktop is unavailable.'), { status: 503 });
     if (current(n, generation) !== lease) throw Object.assign(new Error('This desktop has ended.'), { status: 404 });
-    return { generation, password: wayland ? '' : nest.info(n).password };
+    return { generation, backend: wayland ? 'hyprland' : 'xvfb', password: wayland ? '' : nest.info(n).password };
   };
   const peer = id => peers.find(p => p.id === id);
   const remote = async (p, path, body) => {
