@@ -34,6 +34,7 @@ async function fixture() {
   app.get('/vendor/purify.js', (_req, res) => sendAsset(res, vendor('dompurify/dist/purify.es.mjs')));
   app.get('/api/desktops', (_req, res) => state.down ? res.status(503).json({ error: 'down' }) : res.json({ hosts: state.hosts, desktops: state.desktops }));
   app.get('/api/desktops/:host/:n/connect', (req, res) => { state.connects.push(`${req.params.host}/${req.params.n}/${req.query.generation}`); res.json({ generation: req.query.generation, password: 'vnc' }); });
+  app.post('/api/desktops/:host/:n/activity', (_req, res) => res.json({}));
   app.post('/api/chats', express.json(), (req, res) => {
     const d = state.desktops.find(d => d.host === req.body.host && d.desktop === req.body.desktop && d.generation === req.body.generation);
     if (!d) return res.status(404).json({ error: 'This desktop has ended.' });
