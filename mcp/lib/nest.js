@@ -15,7 +15,7 @@ import { createManagedApps } from './managed-apps.js';
 import { createAccessibility } from './accessibility.js';
 import { createHeldInput } from './held-input.js';
 import { createWindowLifetimes } from './window-lifetimes.js';
-import { createMemoryLimit, sliceOf } from './memory-limit.js';
+import { DEFAULT_MEMORY_GIB, createMemoryLimit, sliceOf } from './memory-limit.js';
 
 const execFileP = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -128,9 +128,8 @@ export function createNest({ run = (cmd, args, opts) => execFileP(cmd, args, { m
       return existsSync(`${RUN}/agent-desktop/${n}/env`) && existsSync(`${RUN}/wayland-agent-${n}`);
     },
     memory: memory.read,
-    async start(n, { memoryGib } = {}) {
-      await memory.set(n, memoryGib);
-      await run(launcher, ['start', String(n)], { timeout: 60000 });
+    async start(n, { memoryGib = DEFAULT_MEMORY_GIB } = {}) {
+      await run(launcher, ['start', String(n), String(memoryGib)], { timeout: 60000 });
     },
     async stop(n) {
       try { await held.release(n); } catch { /* Confirm shutdown below before clearing uncertain input. */ }

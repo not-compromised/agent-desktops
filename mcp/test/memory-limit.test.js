@@ -17,12 +17,12 @@ test('a desktop is limited to 6 GiB unless its claim asks for more', async () =>
   await assert.rejects(memory.set(3, 25), /1 to 24/);
 });
 
-test('the limit is in place before the desktop starts, and its apps share it', async () => {
+test('the launcher is given the limit, and the apps of a desktop share it', async () => {
   const calls = [];
   const nest = createNest({ launcher: '/bin/launcher', readSession: () => 'DBUS_SESSION_BUS_ADDRESS=unix:path=/test-bus\n', run: async (cmd, args) => { calls.push([cmd, args]); return { stdout: '', stderr: '' }; } });
   await nest.start(2, { memoryGib: 12 });
-  assert.deepEqual(calls.map(([cmd]) => cmd), ['systemctl', '/bin/launcher']);
-  assert.ok(calls[0][1].includes('MemoryMax=12G'));
+  await nest.start(3);
+  assert.deepEqual(calls, [['/bin/launcher', ['start', '2', '12']], ['/bin/launcher', ['start', '3', '6']]]);
   await nest.exec(2, 'true', 1000);
   assert.ok(calls.at(-1)[1].includes('--slice=app-agentdesktop-2.slice'));
 });
