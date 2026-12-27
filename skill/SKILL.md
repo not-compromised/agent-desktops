@@ -11,7 +11,7 @@ Each claim starts a background desktop using the configured Hyprland or Xvfb bac
 
 ## Open an app
 
-1. Call `claim` with an `owner` describing the task.
+1. Call `claim` with an `owner` describing the task. The desktop and everything opened in it share 6 GiB of memory; at the limit the kernel kills its largest process. For a game, a VM or another heavy app, claim with a higher `memory_gib` (up to 24). `status` shows the use, the limit and any kills.
 2. Use the exact `structuredContent.handle` on every subsequent call. A desktop number is not a handle. Tell the user which desktop opened.
 3. Call `open` with that handle and a command array. Use Brave or Chromium for browser tasks; `open` assigns a separate browser profile.
 4. Call `observe` and inspect the image. If loading, call `wait` briefly and observe again. A successful launch does not prove the app loaded.

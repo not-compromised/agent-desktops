@@ -5,7 +5,8 @@
 #
 #   agent-desktop tool NAME JSON      call the MCP when native tools are missing
 #   agent-desktop status               running desktops and their windows
-#   agent-desktop start|stop|restart [N|all]
+#   agent-desktop start [N] [GIB]      start a desktop, limited to GIB of memory (default 6)
+#   agent-desktop stop|restart [N|all]
 #   agent-desktop env [N]              export lines for desktop N (starts it if needed)
 #   agent-desktop run [N] -- <cmd>     run <cmd> inside desktop N, by hand
 #   agent-desktop real-seat stop|status stop an agent driving the real screen
@@ -25,6 +26,8 @@ RUN="$XDG_RUNTIME_DIR/agent-desktop"
 REPO_DIR=$(cd "$(dirname "$self")/.." && pwd)
 NEST_CONFIG="$REPO_DIR/config/nest.lua"
 OUTPUT=agent-main
+DEFAULT_MEMORY_GIB=6
+MAX_MEMORY_GIB=24
 SOUND_ENV=(PULSE_PROP=state.restore-props=false 'PIPEWIRE_PROPS={state.restore-props=false}')
 
 say() { printf 'agent-desktop: %s\n' "$*" >&2; }
@@ -32,6 +35,7 @@ die() { say "$*"; exit 1; }
 
 slot_ok() { [[ "$1" =~ ^[1-9][0-9]*$ ]] && [ "${#1}" -le 8 ] || die "invalid desktop number: '$1'"; }
 unit_of() { echo "agent-desktop-$1"; }
+slice_of() { echo "app-agent_desktop-$1.slice"; }
 env_file() { echo "$RUN/$1/env"; }
 nest_file() { echo "$RUN/$1/nest"; }
 
@@ -58,7 +62,8 @@ wait_ready() {
 }
 
 cmd_start() {
-  local n=$1; slot_ok "$n"
+  local n=$1 gib=${2:-$DEFAULT_MEMORY_GIB}; slot_ok "$n"
+  [[ "$gib" =~ ^[1-9][0-9]?$ ]] && [ "$gib" -le "$MAX_MEMORY_GIB" ] || die "the memory limit must be 1 to $MAX_MEMORY_GIB GiB: '$gib'"
   if systemctl --user is-active -q "$(unit_of "$n")"; then
     wait_ready "$n" || die "unit is active but desktop $n never became ready; see journalctl --user -u $(unit_of "$n")"
     return 0
@@ -66,11 +71,12 @@ cmd_start() {
   command -v Hyprland >/dev/null || die "Hyprland is not installed; the agent desktop needs a Hyprland session"
   real_env | grep -q '^WAYLAND_DISPLAY=' || die "no Wayland session in the systemd user environment; log in graphically first"
   [ -r "$NEST_CONFIG" ] || die "missing nest config $NEST_CONFIG"
+  systemctl --user set-property --runtime "$(slice_of "$n")" "MemoryMax=${gib}G" MemorySwapMax=1G || die "could not limit the memory of desktop $n"
   # HYPRLAND_NO_SD_VARS is load-bearing: a Hyprland without it imports its own
   # socket into the systemd user environment on start, and every app the user
   # launches afterwards would open inside the nest.
-  systemd-run --user --unit="$(unit_of "$n")" --collect --quiet \
-    -p Restart=on-failure -p RestartSec=2 -p KillMode=control-group -p "ExecStop=\"$self\" _exit $n" \
+  systemd-run --user --unit="$(unit_of "$n")" --slice="$(slice_of "$n")" --collect --quiet \
+    -p Restart=on-failure -p RestartSec=2 -p KillMode=control-group -p OOMPolicy=continue -p "ExecStop=\"$self\" _exit $n" \
     -E HYPRLAND_NO_SD_VARS=1 -E "AGENT_DESKTOP_SELF=$self" -E "AGENT_DESKTOP_SLOT=$n" \
     -- systemd-inhibit --what=idle:sleep --who="agent-desktop-$n" \
       --why="Agent desktop $n is open" --mode=block dbus-run-session --config-file="$REPO_DIR/config/session-bus.conf" -- \
@@ -214,7 +220,7 @@ cmd_nest_ready() {
 cmd_env() {
   local n="${1:-${AGENT_DESKTOP:-1}}"; slot_ok "$n"
   nest_ready "$n" || cmd_start "$n" >&2
-  sed 's/^/export /' "$(env_file "$n")"
+  sed 's/^/export /' "$(env_file "$n")" || die "desktop $n has no environment"
   echo 'unset AT_SPI_BUS_ADDRESS'
 }
 
@@ -224,9 +230,13 @@ cmd_run() {
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || die "run: nothing to run"
   unset AT_SPI_BUS_ADDRESS
-  eval "$(cmd_env "$n")"
+  local exports
+  exports=$(cmd_env "$n") || exit 1
+  eval "$exports"
   unset AT_SPI_BUS_ADDRESS
-  exec "$@"
+  local desktop_bus=$DBUS_SESSION_BUS_ADDRESS
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus" exec systemd-run --user --scope --collect --quiet \
+    --unit="agent-desktop-$n-run-$$" --slice="$(slice_of "$n")" -- env "DBUS_SESSION_BUS_ADDRESS=$desktop_bus" "$@"
 }
 
 status_slot() {
@@ -280,7 +290,7 @@ slots_arg() {
 
 case "${1:-}" in
   tool) shift; exec node "$REPO_DIR/mcp/client.js" "$@" ;;
-  start) for n in $(slots_arg "${2:-}"); do cmd_start "$n"; done ;;
+  start) for n in $(slots_arg "${2:-}"); do cmd_start "$n" "${3:-}"; done ;;
   stop) for n in $(slots_arg "${2:-}"); do cmd_stop "$n"; done ;;
   restart) for n in $(slots_arg "${2:-}"); do cmd_stop "$n"; cmd_start "$n"; done ;;
   status) cmd_status ;;

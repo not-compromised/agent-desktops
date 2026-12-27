@@ -5,6 +5,7 @@ import * as z from 'zod/v4';
 import { HandleError, leaseGeneration } from './leases.js';
 import { createObservation } from './observation.js';
 import { registerRealSeatTools } from './real-seat.js';
+import { DEFAULT_MEMORY_GIB, MAX_MEMORY_GIB, describeMemory } from './memory-limit.js';
 
 
 const text = t => ({ content: [{ type: 'text', text: t }] });
@@ -59,21 +60,23 @@ export function buildServer({ leases, nest, host, lifecycle, realSeat = null }) 
     for (const s of leases.status()) {
       const state = await nest.ready(s.desktop) ? 'ready' : 'stopped';
       const hold = s.held ? `held by ${s.owner}, idle ${Math.round(s.idleMs / 60000)} min` : `expired, cleanup pending for ${s.owner}`;
-      let windows = '-';
+      let windows = '-', usage = '';
       if (state === 'ready') {
         try { windows = String((await nest.windows(s.desktop)).length); } catch { windows = '?'; }
+        if (nest.memory) usage = `, ${describeMemory(await nest.memory(s.desktop).catch(() => null))}`;
       }
-      lines.push(`desktop ${s.desktop}: ${state}, ${hold}, windows ${windows}, ${placement}`);
+      lines.push(`desktop ${s.desktop}: ${state}, ${hold}, windows ${windows}, ${placement}${usage}`);
     }
     return text(lines.join('\n') || 'No agent desktops allocated. Claim to start one.');
   });
 
   server.registerTool('claim', {
     description: 'Spawn a desktop for this task. Call again for additional desktops as needed. Returns a handle for every other tool, the desktop number, and its placement. Tell the user which desktop opened; they can arrange its window themselves. Leases expire after the configured inactivity duration; watching does not renew them. Release when done.',
-    inputSchema: z.object({ owner: z.string().max(80).optional().describe('who is claiming, e.g. "claude: fix login page"') })
-  }, async ({ owner }) => {
+    inputSchema: z.object({ owner: z.string().max(80).optional().describe('who is claiming, e.g. "claude: fix login page"'),
+      memory_gib: z.number().int().min(1).max(MAX_MEMORY_GIB).optional().describe(`memory limit for the desktop and everything opened in it, default ${DEFAULT_MEMORY_GIB}; ask for more before opening a game, a VM or another heavy app`) })
+  }, async ({ owner, memory_gib: memoryGib }) => {
     let lease;
-    try { lease = await lifecycle.claim(owner); }
+    try { lease = await lifecycle.claim(owner, { memoryGib }); }
     catch (e) { return fail(`could not spawn desktop: ${e.message}`); }
     return {
       content: [{ type: 'text', text: `claimed desktop ${lease.desktop}; handle ${lease.handle}. Location: ${placement}.` }],

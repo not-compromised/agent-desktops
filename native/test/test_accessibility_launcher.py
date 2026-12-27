@@ -27,6 +27,46 @@ class AccessibilityLauncherTests(unittest.TestCase):
                     'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/fixture-host-session',
                     'AT_SPI_BUS_ADDRESS': 'unix:path=/fixture-host-accessibility'}
         self.env.pop('AGENT_DESKTOP_PRIVATE_BUS', None)
+        self.log = self.runtime / 'calls'
+        commands = self.runtime / 'commands'
+        commands.mkdir()
+        for name, body in {
+            'systemd-run': 'printf "systemd-run %s\\n" "$*" >> "$CALLS"\necho "bus $DBUS_SESSION_BUS_ADDRESS" >> "$CALLS"\n[[ " $* " == *" --scope "* ]] || exit 0\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"',
+            'systemctl': 'printf "systemctl %s\\n" "$*" >> "$CALLS"\n[ "$2" != is-active ] || exit 3\n[ "$2" != set-property ] || exit "${LIMIT_STATUS:-0}"\n[ "$2" != show-environment ] || echo WAYLAND_DISPLAY=wayland-1',
+            'Hyprland': 'exit 0',
+        }.items():
+            (commands / name).write_text('#!/bin/bash\n' + body + '\n')
+            (commands / name).chmod(0o755)
+        self.env.update(PATH=f"{commands}:{os.environ['PATH']}", CALLS=str(self.log))
+
+    def launch(self, *args):
+        return subprocess.run([str(LAUNCHER), *args], env=self.env, capture_output=True, text=True, timeout=5)
+
+    def test_a_desktop_started_by_hand_is_limited_before_it_starts(self):
+        for args, limit in ((('start', '1'), '6G'), (('start', '1', '16'), '16G')):
+            self.log.write_text('')
+            result = self.launch(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = self.log.read_text()
+            limited = f'systemctl --user set-property --runtime app-agent_desktop-1.slice MemoryMax={limit} MemorySwapMax=1G'
+            self.assertIn(limited, calls)
+            self.assertLess(calls.index(limited), calls.index('systemd-run --user --unit=agent-desktop-1 --slice=app-agent_desktop-1.slice'))
+        self.assertIn('must be 1 to 24', self.launch('start', '1', '25').stderr)
+
+    def test_a_command_never_runs_on_a_desktop_that_could_not_be_limited(self):
+        self.metadata.unlink()
+        self.env['LIMIT_STATUS'] = '1'
+        result = self.launch('run', '1', '--', 'true')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('could not limit the memory', result.stderr)
+        self.assertNotIn('systemd-run', self.log.read_text())
+
+    def test_a_command_run_by_hand_joins_the_desktops_memory_limit(self):
+        self.assertEqual(self.launch('run', '1', '--', 'true').returncode, 0)
+        calls = self.log.read_text()
+        self.assertIn('--scope', calls)
+        self.assertIn('--slice=app-agent_desktop-1.slice', calls)
+        self.assertIn(f'bus unix:path={self.runtime}/bus', calls)
 
     def test_command_receives_private_session_and_discards_host_accessibility_address(self):
         code = 'import os,json;print(json.dumps({k:os.environ.get(k) for k in ["DBUS_SESSION_BUS_ADDRESS","AT_SPI_BUS_ADDRESS"]}))'

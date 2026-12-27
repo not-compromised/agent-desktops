@@ -15,6 +15,7 @@ import { createManagedApps } from './managed-apps.js';
 import { createAccessibility } from './accessibility.js';
 import { createHeldInput } from './held-input.js';
 import { createWindowLifetimes } from './window-lifetimes.js';
+import { DEFAULT_MEMORY_GIB, createMemoryLimit, slicesOf } from './memory-limit.js';
 
 const execFileP = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -103,12 +104,14 @@ export function createNest({ run = (cmd, args, opts) => execFileP(cmd, args, { m
   const pointer = (n, args, timeout, expected) => native(n, 'pointer', ['--extent', '2560x1440', ...args], timeout, expected);
 
   const focusOutput = n => repl(n, `hl.dispatch(hl.dsp.focus({ monitor = '${OUTPUT}' }))`);
+  const sliceOf = slicesOf('agent-desktop');
+  const memory = createMemoryLimit({ execute: run, sliceOf });
   const appArgs = (n, command, track = true) => {
     const e = desktopEnv(n);
     const name = managedApps.allocate(n, { track });
     return [
-    '--user', '--collect', `--unit=${name}`,
-    '-p', `BindsTo=agent-desktop-${n}.service`, '-p', `After=agent-desktop-${n}.service`,
+    '--user', '--collect', `--unit=${name}`, `--slice=${sliceOf(n)}`,
+    '-p', `BindsTo=agent-desktop-${n}.service`, '-p', `After=agent-desktop-${n}.service`, '-p', 'OOMPolicy=continue',
     '--', 'env', '-u', 'ELECTRON_RUN_AS_NODE', '-u', 'AT_SPI_BUS_ADDRESS',
     ...['WAYLAND_DISPLAY', 'DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'AGENT_DESKTOP', 'AGENT_DESKTOP_OUTPUT', 'DBUS_SESSION_BUS_ADDRESS', ...Object.keys(NO_SOUND_RESTORE)]
       .map(key => `${key}=${e[key]}`),
@@ -125,8 +128,10 @@ export function createNest({ run = (cmd, args, opts) => execFileP(cmd, args, { m
     ready(n) {
       return existsSync(`${RUN}/agent-desktop/${n}/env`) && existsSync(`${RUN}/wayland-agent-${n}`);
     },
-    async start(n) {
-      await run(launcher, ['start', String(n)], { timeout: 60000 });
+    memory: memory.read,
+    async start(n, { memoryGib = DEFAULT_MEMORY_GIB } = {}) {
+      await memory.begin(n);
+      await run(launcher, ['start', String(n), String(memoryGib)], { timeout: 60000 });
     },
     async stop(n) {
       try { await held.release(n); } catch { /* Confirm shutdown below before clearing uncertain input. */ }

@@ -71,14 +71,14 @@ export function createLifecycle({ leases, nest, notify = async () => {}, setting
       });
     },
     reap,
-    claim: async owner => {
+    claim: async (owner, options) => {
       // Allocation is synchronous, before startup yields to another request.
       const l = leases.claim(owner);
       return serial(l.desktop, async () => {
         try {
           await notify("Opening an agent desktop", `${owner}: desktop ${l.desktop} will open${nest.placement ? ` as a ${nest.placement}` : " in the background. Open Agent Desktops to watch"}.`);
           await nest.stop(l.desktop);
-          await nest.start(l.desktop);
+          await nest.start(l.desktop, options);
           leases.touch(l.handle);
           return l;
         } catch (error) {
