@@ -35,7 +35,7 @@ die() { say "$*"; exit 1; }
 
 slot_ok() { [[ "$1" =~ ^[1-9][0-9]*$ ]] && [ "${#1}" -le 8 ] || die "invalid desktop number: '$1'"; }
 unit_of() { echo "agent-desktop-$1"; }
-slice_of() { echo "app-agentdesktop-$1.slice"; }
+slice_of() { echo "app-agent_desktop-$1.slice"; }
 env_file() { echo "$RUN/$1/env"; }
 nest_file() { echo "$RUN/$1/nest"; }
 
@@ -71,8 +71,7 @@ cmd_start() {
   command -v Hyprland >/dev/null || die "Hyprland is not installed; the agent desktop needs a Hyprland session"
   real_env | grep -q '^WAYLAND_DISPLAY=' || die "no Wayland session in the systemd user environment; log in graphically first"
   [ -r "$NEST_CONFIG" ] || die "missing nest config $NEST_CONFIG"
-  systemctl --user stop "$(slice_of "$n")"
-  systemctl --user set-property --runtime "$(slice_of "$n")" "MemoryMax=${gib}G" MemorySwapMax=1G
+  systemctl --user set-property --runtime "$(slice_of "$n")" "MemoryMax=${gib}G" MemorySwapMax=1G || die "could not limit the memory of desktop $n"
   # HYPRLAND_NO_SD_VARS is load-bearing: a Hyprland without it imports its own
   # socket into the systemd user environment on start, and every app the user
   # launches afterwards would open inside the nest.
@@ -221,7 +220,7 @@ cmd_nest_ready() {
 cmd_env() {
   local n="${1:-${AGENT_DESKTOP:-1}}"; slot_ok "$n"
   nest_ready "$n" || cmd_start "$n" >&2
-  sed 's/^/export /' "$(env_file "$n")"
+  sed 's/^/export /' "$(env_file "$n")" || die "desktop $n has no environment"
   echo 'unset AT_SPI_BUS_ADDRESS'
 }
 
@@ -231,7 +230,9 @@ cmd_run() {
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || die "run: nothing to run"
   unset AT_SPI_BUS_ADDRESS
-  eval "$(cmd_env "$n")"
+  local exports
+  exports=$(cmd_env "$n") || exit 1
+  eval "$exports"
   unset AT_SPI_BUS_ADDRESS
   local desktop_bus=$DBUS_SESSION_BUS_ADDRESS
   DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus" exec systemd-run --user --scope --collect --quiet \

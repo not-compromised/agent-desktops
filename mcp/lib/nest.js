@@ -130,6 +130,7 @@ export function createNest({ run = (cmd, args, opts) => execFileP(cmd, args, { m
     },
     memory: memory.read,
     async start(n, { memoryGib = DEFAULT_MEMORY_GIB } = {}) {
+      await memory.begin(n);
       await run(launcher, ['start', String(n), String(memoryGib)], { timeout: 60000 });
     },
     async stop(n) {

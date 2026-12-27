@@ -90,6 +90,7 @@ export function createXvfb({ state, prefix = 'pm-agent-desktop', portBase = 1590
     async start(n, { memoryGib } = {}) {
       desktopPaths(state, n);
       if (portBase + n > 65535) throw new Error('desktop port range exhausted');
+      await memory.begin(n);
       await memory.set(n, memoryGib);
       await execute('systemd-run', ['--user', '--collect', '--quiet', `--unit=${unit(n)}`, `--slice=${sliceOf(n)}`,
         '-p', 'Restart=on-failure', '-p', 'RestartSec=2', '-p', 'KillMode=control-group', '-p', 'StartLimitBurst=3', '-p', 'StartLimitIntervalSec=60', '-p', 'TimeoutStopSec=5', '-p', 'OOMPolicy=continue',
