@@ -15,6 +15,7 @@ import { createManagedApps } from './managed-apps.js';
 import { createAccessibility } from './accessibility.js';
 import { createHeldInput } from './held-input.js';
 import { createWindowLifetimes } from './window-lifetimes.js';
+import { createMemoryLimit, sliceOf } from './memory-limit.js';
 
 const execFileP = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -103,11 +104,12 @@ export function createNest({ run = (cmd, args, opts) => execFileP(cmd, args, { m
   const pointer = (n, args, timeout, expected) => native(n, 'pointer', ['--extent', '2560x1440', ...args], timeout, expected);
 
   const focusOutput = n => repl(n, `hl.dispatch(hl.dsp.focus({ monitor = '${OUTPUT}' }))`);
+  const memory = createMemoryLimit({ execute: run });
   const appArgs = (n, command, track = true) => {
     const e = desktopEnv(n);
     const name = managedApps.allocate(n, { track });
     return [
-    '--user', '--collect', `--unit=${name}`,
+    '--user', '--collect', `--unit=${name}`, `--slice=${sliceOf(n)}`,
     '-p', `BindsTo=agent-desktop-${n}.service`, '-p', `After=agent-desktop-${n}.service`,
     '--', 'env', '-u', 'ELECTRON_RUN_AS_NODE', '-u', 'AT_SPI_BUS_ADDRESS',
     ...['WAYLAND_DISPLAY', 'DISPLAY', 'HYPRLAND_INSTANCE_SIGNATURE', 'AGENT_DESKTOP', 'AGENT_DESKTOP_OUTPUT', 'DBUS_SESSION_BUS_ADDRESS', ...Object.keys(NO_SOUND_RESTORE)]
@@ -125,7 +127,9 @@ export function createNest({ run = (cmd, args, opts) => execFileP(cmd, args, { m
     ready(n) {
       return existsSync(`${RUN}/agent-desktop/${n}/env`) && existsSync(`${RUN}/wayland-agent-${n}`);
     },
-    async start(n) {
+    memory: memory.read,
+    async start(n, { memoryGib } = {}) {
+      await memory.set(n, memoryGib);
       await run(launcher, ['start', String(n)], { timeout: 60000 });
     },
     async stop(n) {

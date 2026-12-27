@@ -69,7 +69,7 @@ cmd_start() {
   # HYPRLAND_NO_SD_VARS is load-bearing: a Hyprland without it imports its own
   # socket into the systemd user environment on start, and every app the user
   # launches afterwards would open inside the nest.
-  systemd-run --user --unit="$(unit_of "$n")" --collect --quiet \
+  systemd-run --user --unit="$(unit_of "$n")" --slice="app-agentdesktop-$n.slice" --collect --quiet \
     -p Restart=on-failure -p RestartSec=2 -p KillMode=control-group -p "ExecStop=\"$self\" _exit $n" \
     -E HYPRLAND_NO_SD_VARS=1 -E "AGENT_DESKTOP_SELF=$self" -E "AGENT_DESKTOP_SLOT=$n" \
     -- systemd-inhibit --what=idle:sleep --who="agent-desktop-$n" \
