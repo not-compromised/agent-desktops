@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createMemoryLimit, describeMemory } from '../lib/memory-limit.js';
+import { createMemoryLimit, describeMemory, slicesOf } from '../lib/memory-limit.js';
 import { createNest } from '../lib/nest.js';
 
 const GIB = 1024 ** 3;
+const sliceOf = slicesOf('agent-desktop');
 
 test('a desktop is limited to 6 GiB unless its claim asks for more', async () => {
   const calls = [];
-  const memory = createMemoryLimit({ execute: async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return { stdout: '' }; } });
+  const memory = createMemoryLimit({ sliceOf, execute: async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return { stdout: '' }; } });
   await memory.set(3);
   await memory.set(3, 16);
   assert.deepEqual(calls, [
+    'systemctl --user stop app-agentdesktop-3.slice',
     'systemctl --user set-property --runtime app-agentdesktop-3.slice MemoryMax=6G MemorySwapMax=1G',
+    'systemctl --user stop app-agentdesktop-3.slice',
     'systemctl --user set-property --runtime app-agentdesktop-3.slice MemoryMax=16G MemorySwapMax=1G'
   ]);
   await assert.rejects(memory.set(3, 25), /1 to 24/);
@@ -27,8 +30,13 @@ test('the launcher is given the limit, and the apps of a desktop share it', asyn
   assert.ok(calls.at(-1)[1].includes('--slice=app-agentdesktop-2.slice'));
 });
 
+test('a server with its own unit prefix never touches the limits of another', () => {
+  assert.notEqual(slicesOf('pm-agent-desktop')(1), slicesOf('pm-agent-desktop-verify')(1));
+});
+
 test('status explains processes killed at the limit', async () => {
   const memory = createMemoryLimit({
+    sliceOf,
     execute: async () => ({ stdout: `MemoryCurrent=${3 * GIB}\nMemoryMax=${6 * GIB}\nControlGroup=/a/app-agentdesktop-1.slice\n` }),
     readEvents: async group => { assert.equal(group, '/a/app-agentdesktop-1.slice'); return 'low 0\noom 2\noom_kill 2\noom_group_kill 0\n'; }
   });

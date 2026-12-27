@@ -4,12 +4,13 @@ export const DEFAULT_MEMORY_GIB = 6;
 export const MAX_MEMORY_GIB = 24;
 const GIB = 1024 ** 3;
 
-export const sliceOf = n => `app-agentdesktop-${n}.slice`;
+export const slicesOf = prefix => n => `app-${prefix.replaceAll('-', '')}-${n}.slice`;
 
-export function createMemoryLimit({ execute, readEvents = group => readFile(`/sys/fs/cgroup${group}/memory.events`, 'utf8') }) {
+export function createMemoryLimit({ execute, sliceOf, readEvents = group => readFile(`/sys/fs/cgroup${group}/memory.events`, 'utf8') }) {
   return {
     async set(n, gib = DEFAULT_MEMORY_GIB) {
       if (!Number.isInteger(gib) || gib < 1 || gib > MAX_MEMORY_GIB) throw new Error(`memory_gib must be 1 to ${MAX_MEMORY_GIB}`);
+      await execute('systemctl', ['--user', 'stop', sliceOf(n)], { timeout: 20000 });
       await execute('systemctl', ['--user', 'set-property', '--runtime', sliceOf(n), `MemoryMax=${gib}G`, 'MemorySwapMax=1G'], { timeout: 10000 });
     },
     async read(n) {

@@ -11,7 +11,7 @@ import { createManagedApps } from './managed-apps.js';
 import { createAccessibility } from './accessibility.js';
 import { createHeldInput } from './held-input.js';
 import { createWindowLifetimes } from './window-lifetimes.js';
-import { createMemoryLimit, sliceOf } from './memory-limit.js';
+import { createMemoryLimit, slicesOf } from './memory-limit.js';
 
 const exec = promisify(execFile);
 export function desktopPaths(state, n) {
@@ -67,12 +67,13 @@ export function createXvfb({ state, prefix = 'pm-agent-desktop', portBase = 1590
   const windows = createWindowLifetimes({ backend: 'xvfb', instance: n => info(n).instance, env: n => ({ ...env(n), AGENT_DESKTOP_INFO: desktopPaths(state, n).info }) });
   const managedApps = createManagedApps({ execute, unit, instance: n => info(n).instance, env });
   const accessibility = createAccessibility({ context: managedApps.context, instance: n => info(n).instance });
-  const memory = createMemoryLimit({ execute });
+  const sliceOf = slicesOf(prefix);
+  const memory = createMemoryLimit({ execute, sliceOf });
   const appArgs = (n, command, track = true) => {
     const e = env(n);
     const name = managedApps.allocate(n, { track });
     return ['--user', '--collect', '--quiet', `--unit=${name}`, `--slice=${sliceOf(n)}`,
-      '-p', `BindsTo=${unit(n)}`, '-p', `After=${unit(n)}`, '-p', 'TimeoutStopSec=5',
+      '-p', `BindsTo=${unit(n)}`, '-p', `After=${unit(n)}`, '-p', 'TimeoutStopSec=5', '-p', 'OOMPolicy=continue',
       '--', 'env', '-u', 'ELECTRON_RUN_AS_NODE', '-u', 'WAYLAND_DISPLAY', '-u', 'HYPRLAND_INSTANCE_SIGNATURE', '-u', 'AT_SPI_BUS_ADDRESS',
       'XDG_SESSION_TYPE=x11', `DISPLAY=${e.DISPLAY}`, `XAUTHORITY=${e.XAUTHORITY}`, `DBUS_SESSION_BUS_ADDRESS=${e.DBUS_SESSION_BUS_ADDRESS}`, ...command];
   };
@@ -91,7 +92,7 @@ export function createXvfb({ state, prefix = 'pm-agent-desktop', portBase = 1590
       if (portBase + n > 65535) throw new Error('desktop port range exhausted');
       await memory.set(n, memoryGib);
       await execute('systemd-run', ['--user', '--collect', '--quiet', `--unit=${unit(n)}`, `--slice=${sliceOf(n)}`,
-        '-p', 'Restart=on-failure', '-p', 'RestartSec=2', '-p', 'KillMode=control-group', '-p', 'StartLimitBurst=3', '-p', 'StartLimitIntervalSec=60', '-p', 'TimeoutStopSec=5',
+        '-p', 'Restart=on-failure', '-p', 'RestartSec=2', '-p', 'KillMode=control-group', '-p', 'StartLimitBurst=3', '-p', 'StartLimitIntervalSec=60', '-p', 'TimeoutStopSec=5', '-p', 'OOMPolicy=continue',
         '--', ...['idle', 'sleep'].flatMap(what => ['systemd-inhibit', `--what=${what}`,
           `--who=agent-desktop-${n}`, '--why=Agent desktop is open', '--mode=block']),
         'dbus-run-session', `--config-file=${fileURLToPath(new URL('../../config/session-bus.conf', import.meta.url))}`, '--', process.execPath,

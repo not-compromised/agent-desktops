@@ -71,12 +71,13 @@ cmd_start() {
   command -v Hyprland >/dev/null || die "Hyprland is not installed; the agent desktop needs a Hyprland session"
   real_env | grep -q '^WAYLAND_DISPLAY=' || die "no Wayland session in the systemd user environment; log in graphically first"
   [ -r "$NEST_CONFIG" ] || die "missing nest config $NEST_CONFIG"
+  systemctl --user stop "$(slice_of "$n")"
   systemctl --user set-property --runtime "$(slice_of "$n")" "MemoryMax=${gib}G" MemorySwapMax=1G
   # HYPRLAND_NO_SD_VARS is load-bearing: a Hyprland without it imports its own
   # socket into the systemd user environment on start, and every app the user
   # launches afterwards would open inside the nest.
   systemd-run --user --unit="$(unit_of "$n")" --slice="$(slice_of "$n")" --collect --quiet \
-    -p Restart=on-failure -p RestartSec=2 -p KillMode=control-group -p "ExecStop=\"$self\" _exit $n" \
+    -p Restart=on-failure -p RestartSec=2 -p KillMode=control-group -p OOMPolicy=continue -p "ExecStop=\"$self\" _exit $n" \
     -E HYPRLAND_NO_SD_VARS=1 -E "AGENT_DESKTOP_SELF=$self" -E "AGENT_DESKTOP_SLOT=$n" \
     -- systemd-inhibit --what=idle:sleep --who="agent-desktop-$n" \
       --why="Agent desktop $n is open" --mode=block dbus-run-session --config-file="$REPO_DIR/config/session-bus.conf" -- \
